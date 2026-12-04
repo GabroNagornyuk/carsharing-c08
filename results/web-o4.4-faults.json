@@ -1,0 +1,392 @@
+{
+ "summary": {
+  "publisher_before_send": {
+   "runs": 3,
+   "ok": 3,
+   "succeeded": 3,
+   "failed": 0
+  },
+  "after_external_before_commit": {
+   "runs": 14,
+   "ok": 14,
+   "succeeded": 13,
+   "failed": 1
+  }
+ },
+ "runs": [
+  {
+   "place": "publisher_before_send",
+   "operation": "op-749c8cee-8872-444d-bfac-d9e1157d73da",
+   "status": "succeeded",
+   "attempts": 1,
+   "reason": null,
+   "seconds": 9.94,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "3f665afc-5d11-42a0-a2e5-cd034ec8b077",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "publisher_before_send",
+   "operation": "op-b2920aba-91b2-40b8-a5c7-12e4e43bb967",
+   "status": "succeeded",
+   "attempts": 1,
+   "reason": null,
+   "seconds": 7.87,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "0f4eaf2a-a2a3-46e1-a395-c9fa22285027",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "publisher_before_send",
+   "operation": "op-b561bd7f-474c-4bc8-a393-233a7641ed17",
+   "status": "succeeded",
+   "attempts": 1,
+   "reason": null,
+   "seconds": 9.94,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "120568db-cb95-4098-aca8-2e15effa1067",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-fc24e4c9-7223-47ba-80ae-ffe01a7a7c94",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 15.97,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "be9b6ef9-95dd-41f9-98f4-61c2c941ffb3",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-5e35f202-9b6f-45dc-a8a4-82e8811f9934",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 15.93,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "4c51ed2f-2567-44ec-84f7-b9a1bf0230bb",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-06bae54c-64cc-42a4-9dd5-681158dd5b32",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 15.88,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "c44a048c-fb28-4a33-a09f-7fd80b1715cf",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-21b72d08-e9cf-4c6f-b1a7-87e48dd5ca4a",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 20.01,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "ba46a8e0-3b83-4c23-aba0-ab557e4a1a54",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-9f44599d-be9e-47db-87c2-63a9c2ebc403",
+   "status": "succeeded",
+   "attempts": 3,
+   "reason": null,
+   "seconds": 23.93,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "c844882b-49f2-4325-a43c-8428d820e36f",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-cd1d811b-d427-4bc5-baca-d9be6e11b84f",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 16.04,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "bfd3feb3-4038-4f7c-aa01-20c8744a9c1b",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-8dbe94d4-4219-4128-940d-b86096b10204",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 19.89,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "5f51bacf-1d44-42f8-ac44-7031d5895745",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-82cfd770-8746-40f9-813e-4ee193b60648",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 15.9,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "01bb39af-9680-4541-922b-619619c8572c",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-55fa83ea-5b53-49b5-9e31-08c62467e193",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 15.94,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "46c8e809-1304-4ce6-ae28-eecea84cb940",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-c66e498f-bb18-47b5-801f-48c43cee15eb",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 17.86,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "ff04e2e0-e300-4cb5-aa74-208054b266a1",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-128351f8-fe6c-4a63-b779-e6064f5e0b57",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 14.08,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "8e7b1d81-8653-437c-b158-701c69a9aea3",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-739cc90f-944a-43cd-8da7-193a59afb243",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 15.83,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "89e79789-4ed4-4b1b-aee7-1eea598513cb",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-44907e51-08c0-4ed6-a185-f9fd9c20327d",
+   "status": "succeeded",
+   "attempts": 2,
+   "reason": null,
+   "seconds": 17.98,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "62b1b10b-45b8-459a-92ef-0e1fba67e0d1",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "car.unlocked"
+   ],
+   "rental_status": "active",
+   "rental_started_events": 1,
+   "sim_effects": 1,
+   "sim_result": "accepted",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  },
+  {
+   "place": "after_external_before_commit",
+   "operation": "op-bf1a1964-87dc-4448-8852-c0c65795970b",
+   "status": "failed",
+   "attempts": 2,
+   "reason": "посвідчення не підтверджено",
+   "seconds": 15.84,
+   "fault_consumed": true,
+   "unlock_events": 1,
+   "event_id": "2933bc8f-9d51-47f5-96df-cc93a15bda9b",
+   "published": true,
+   "processed_marks": 1,
+   "notifications": [
+    "unlock.rejected"
+   ],
+   "rental_status": "held",
+   "rental_started_events": 0,
+   "sim_effects": 0,
+   "sim_result": "rejected",
+   "kafka_messages_with_event_id": 1,
+   "ok": true
+  }
+ ]
+}

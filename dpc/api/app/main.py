@@ -8,7 +8,9 @@ Where each lab plugs in (item numbers of the guide):
   Lab 3 (C08): EXECUTION=ray - rental_starts.py dispatches the queue to Ray tasks (ray_tasks.py,
                     IN_FLIGHT_LIMIT), effects.py is the receiver (decision table, one transaction),
                     fault("after_effect_before_ack") in the task; D3.3 Idempotency-Key. TODO (D3.4)
-  TODO (O4.2)       POST /v1/reports/main/refresh calls the given Spark runner (RUNNER_URL)
+  Lab 4 (C08): reports.py - POST /v1/reports/main/refresh starts spark/jobs/report.py through
+                    spark-runner (RUNNER_URL), GET /v1/reports/main (published report + check against
+                    the reference), /reference (plain Python, no Spark), /plan (plan and stage metrics)
   TODO (O5.x)       GET /v1/panel, /v1/panel/batch: the windows written by your stream job
   TODO (O6.x)       GET /v1/coordinator, /v1/history; coordinators are separate processes
 Protect your /v1 routers with `dependencies=[Depends(auth.require_token)]`.
@@ -21,7 +23,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import compute, config, db, effects, middleware, problems, rental_starts, service
+from . import compute, config, db, effects, middleware, problems, rental_starts, reports, service
 from .jsonlog import log
 
 
@@ -55,3 +57,4 @@ app.include_router(service.router)
 app.include_router(rental_starts.router)
 app.include_router(effects.router)
 app.include_router(compute.router)
+app.include_router(reports.router)

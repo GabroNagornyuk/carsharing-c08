@@ -1,0 +1,75 @@
+{
+  "seed": 8,
+  "reference": {
+    "name": "zones",
+    "rows": 40,
+    "key": "zone_id",
+    "key_prefix": "zone-",
+    "key_width": 3,
+    "hot_key": "airport",
+    "columns": {
+      "zone_name": {
+        "kind": "custom",
+        "function": "zone_name"
+      },
+      "city": {
+        "kind": "const",
+        "value": "Київ"
+      },
+      "time_zone": {
+        "kind": "const",
+        "value": "Europe/Kyiv"
+      }
+    }
+  },
+  "facts": {
+    "name": "history",
+    "rows": 200000,
+    "columns": {
+      "rental_id": {
+        "kind": "seq",
+        "prefix": "r",
+        "width": 9
+      },
+      "zone_id": {
+        "kind": "ref",
+        "table": "zones",
+        "hot_share": 0.42
+      },
+      "car_class": {
+        "kind": "choice",
+        "values": [
+          "economy",
+          "comfort",
+          "business"
+        ],
+        "weights": [
+          5,
+          3,
+          1
+        ]
+      },
+      "car_id": {
+        "kind": "custom",
+        "function": "car_id"
+      },
+      "start": {
+        "kind": "timestamp",
+        "from": "2026-01-05T00:00:00+00:00",
+        "seconds": 15724800
+      },
+      "minutes": {
+        "kind": "custom",
+        "function": "minutes"
+      },
+      "km": {
+        "kind": "custom",
+        "function": "km"
+      },
+      "amount_minor": {
+        "kind": "custom",
+        "function": "amount_minor"
+      }
+    }
+  }
+}

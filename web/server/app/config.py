@@ -56,3 +56,12 @@ SESSION_TTL_MIN = _int("SESSION_TTL_MIN", 60)
 COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "off") == "on"  # on – лише для HTTPS
 LOGIN_MAX_FAILURES = _int("LOGIN_MAX_FAILURES", 5)
 LOGIN_WINDOW_MIN = _int("LOGIN_WINDOW_MIN", 15)
+
+# ЛР4 Web: довга операція, таблиця вихідних подій і обробник
+OPERATION_RETRY_AFTER_S = _int("OPERATION_RETRY_AFTER_S", 2)  # Retry-After у 202 і GET /v1/operations/{op}
+EVENTS_TOPIC = os.environ.get("EVENTS_TOPIC", "domain-events")
+OUTBOX_BATCH = _int("OUTBOX_BATCH", 100)          # подій в одній порції публікатора
+OUTBOX_POLL_S = _float("OUTBOX_POLL_S", 0.2)      # пауза, коли неопублікованих подій немає
+EXTERNAL_ROUTE = os.environ.get("EXTERNAL_ROUTE", "/unlock")  # маршрут симулятора «сервіс авто»
+EXTERNAL_TIMEOUT_S = _float("EXTERNAL_TIMEOUT_S", 12.0)       # симулятор відповідає за 2–8 с
+EXTERNAL_RETRY_MAX_S = _float("EXTERNAL_RETRY_MAX_S", 10.0)   # найдовша пауза між повторами при 503/тайм-ауті

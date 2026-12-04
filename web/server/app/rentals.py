@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from psycopg import AsyncConnection
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import config, db, idempotency
+from . import config, db, events, idempotency
 from .problems import Problem
 from .users import User, current_user
 
@@ -69,7 +69,10 @@ async def create_rental(
         # бронювання, строк якого минув, переходить у expired і звільняє авто
         await conn.execute(
             "UPDATE rental SET status = 'expired', version = version + 1"
-            " WHERE car_id = %s AND status = 'held' AND expires_at <= now()",
+            " WHERE car_id = %s AND status = 'held' AND expires_at <= now()"
+            # ЛР4: бронювання з розблокуванням, що ще виконується, не спливає посеред операції
+            " AND NOT EXISTS (SELECT 1 FROM operation o WHERE o.rental_id = rental.id"
+            "                 AND o.status IN ('pending', 'running'))",
             (body.car_id,),
         )
         cur = await conn.execute(
@@ -93,6 +96,10 @@ async def create_rental(
         except psycopg.errors.UniqueViolation:
             # другий рубіж інваріанта: індекс rental_one_open_per_car
             raise Problem(409, "car-busy", "Car is already rented", "the car is in another active rental") from None
+        # ЛР4, О4.2: подія – в тій самій транзакції, що й оренда (таблиця outbox)
+        await events.add(conn, "rental.created", "rental", rental_id, row["version"],
+                         {"rental_id": rental_id, "car_id": body.car_id, "user_id": user.id,
+                          "expires_at": row["expires_at"].isoformat()})
         return idempotency.Outcome(201, rental_json(row), f"/v1/rentals/{rental_id}")
 
     return await idempotency.run(
@@ -184,30 +191,73 @@ async def extend_rental(
     return rental_json(row)
 
 
-# ---------------------------------------------------------------- ЛР2 Web, Д2.5: повторне скасування
+# ---------------------------------------------------------------- ЛР2 Web, Д2.5: повторне скасування;
+# ЛР4: завершення активної оренди тим самим маршрутом (картка: «скасувати або завершити»)
+
+
+class RentalClose(BaseModel):
+    """Пробіг вводить водій під час завершення: телеметрію картка не вимагає збирати."""
+
+    model_config = ConfigDict(extra="forbid")
+    km: int = Field(default=0, ge=0, le=5000)
 
 
 @router.post("/rentals/{rental_id}/cancel")
-async def cancel_rental(rental_id: str, user: Annotated[User, Depends(current_user)], response: Response) -> dict[str, Any]:
-    """held -> cancelled умовним записом. Повтор бачить уже зафіксований cancelled і повертає його
-    без жодної зміни: авто не «звільняється» вдруге й чужа нова оренда цього авто не зачіпається."""
-    async with db.connection() as conn:
+async def cancel_rental(
+    rental_id: str, user: Annotated[User, Depends(current_user)], response: Response, body: RentalClose | None = None
+) -> dict[str, Any]:
+    """held -> cancelled або active -> finished умовним записом. Повтор бачить уже зафіксований
+    cancelled / finished і повертає його без жодної зміни: авто не «звільняється» вдруге, сума не
+    списується вдруге, чужа нова оренда цього авто не зачіпається.
+
+    Сума завершеної оренди: фактичні хвилини між started_at і finished_at (timestamptz – оренда через
+    північ і перехід на літній час рахується правильно), округлені вгору, × тариф за хвилину +
+    км × тариф за кілометр; усе в цілих копійках.
+    """
+    km = body.km if body else 0
+    async with db.connection() as conn, conn.transaction():
         cur = await conn.execute(
             """
             UPDATE rental SET status = 'cancelled', version = version + 1
             WHERE id = %s AND user_id = %s AND status = 'held' AND expires_at > now()
+              AND NOT EXISTS (SELECT 1 FROM operation o WHERE o.rental_id = rental.id
+                              AND o.status IN ('pending', 'running'))
             RETURNING *
             """,
             (rental_id, user.id),
         )
         row = await cur.fetchone()
+        if row is None:
+            cur = await conn.execute(
+                """
+                UPDATE rental r SET status = 'finished', finished_at = now(), km = %s,
+                       amount_minor = ceil(extract(epoch FROM now() - r.started_at) / 60)::bigint * c.price_min_minor
+                                      + %s::bigint * c.price_km_minor,
+                       currency = c.currency, version = r.version + 1
+                FROM car c
+                WHERE c.id = r.car_id AND r.id = %s AND r.user_id = %s AND r.status = 'active'
+                RETURNING r.*
+                """,
+                (km, km, rental_id, user.id),
+            )
+            row = await cur.fetchone()
+            if row is not None:  # О4.2: подія завершення – у тій самій транзакції
+                await events.add(conn, "rental.finished", "rental", row["id"], row["version"], {
+                    "rental_id": row["id"], "car_id": row["car_id"], "user_id": row["user_id"],
+                    "finished_at": row["finished_at"].isoformat(), "km": row["km"],
+                    "amount_minor": row["amount_minor"], "currency": row["currency"]})
         repeated = row is None
         if repeated:
-            cur = await conn.execute("SELECT * FROM rental WHERE id = %s AND user_id = %s", (rental_id, user.id))
+            cur = await conn.execute("SELECT *, now() AS now FROM rental WHERE id = %s AND user_id = %s",
+                                     (rental_id, user.id))
             row = await cur.fetchone()
     if row is None:
         raise Problem(404, "rental-not-found", "Rental not found")
-    if repeated and row["status"] != "cancelled":
+    if repeated and row["status"] == "held" and row["expires_at"] > row["now"]:
+        # ЛР4: розблокування вже звертається до сервісу авто – скасовувати посеред операції не можна
+        raise Problem(409, "unlock-in-progress", "Unlock is in progress",
+                      "wait for the unlock operation to finish", headers={"Retry-After": "2"})
+    if repeated and row["status"] not in ("cancelled", "finished"):
         raise Problem(409, "rental-not-cancellable", "Rental cannot be cancelled",
                       f"rental is {row['status']}" + (" (hold expired)" if row["status"] == "held" else ""))
     response.headers["ETag"] = etag(row["version"])

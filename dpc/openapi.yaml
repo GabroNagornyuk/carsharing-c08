@@ -1,4 +1,4 @@
-# Контракт сервісу api частини DPC, C08 «Каршеринг». Маршрути додаються з кожною ЛР; зараз – ЛР1–ЛР3.
+# Контракт сервісу api частини DPC, C08 «Каршеринг». Маршрути додаються з кожною ЛР; зараз – ЛР1–ЛР4.
 # x-course для засобу check: receiver, request-state, resource-state. "{uuid}" – новий id у кожному запиті.
 openapi: 3.1.0
 info:
@@ -27,6 +27,8 @@ tags:
     description: Розрахунок ЛР2 – машино-години оренди
   - name: effects
     description: Приймач результатів задач Ray (ЛР3)
+  - name: reports
+    description: Пакетний звіт Spark за зонами й днями тижня (ЛР4)
 
 paths:
   /health:
@@ -421,12 +423,240 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/reports/main/refresh:
+    post:
+      tags:
+        - reports
+      operationId: refreshReport
+      summary: Запустити задачу Spark, що перераховує звіт, – 202
+      description: |
+        api передає задачу `spark/jobs/report.py` у spark-runner і одразу відповідає 202. Задача
+        пише результат у новий каталог `runs/<run>` і після успішного запису атомарно замінює
+        вказівник `CURRENT` (Д4.3). Параметри однакових даних для О4.4, Д4.1, Д4.2: кількість частин
+        після перетасування, розсилання довідника, спосіб усунення перекосу.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportRefresh"
+            examples:
+              normal:
+                value: {}
+              skew-aqe:
+                value:
+                  broadcast: "off"
+                  skew: aqe
+      responses:
+        "202":
+          description: Задачу запущено
+          headers:
+            Location:
+              schema:
+                type: string
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [run, state, options]
+                properties:
+                  run:
+                    type: string
+                  state:
+                    type: string
+                    enum: [running]
+                  options:
+                    $ref: "#/components/schemas/ReportRefresh"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          description: spark-runner недоступний
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /v1/reports/main:
+    get:
+      tags:
+        - reports
+      operationId: getReport
+      summary: Останній запуск, опублікований звіт і його звірка з еталоном
+      responses:
+        "200":
+          description: Стан і звіт
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/reports/main/reference:
+    get:
+      tags:
+        - reports
+      operationId: getReportReference
+      summary: Незалежний еталон без Spark (О4.3)
+      parameters:
+        - name: dataset
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[a-z0-9_-]{1,40}$"
+      responses:
+        "200":
+          description: Рядки еталона
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rows_read, groups, rows]
+                properties:
+                  facts:
+                    type: string
+                  rows_read:
+                    type: integer
+                  groups:
+                    type: integer
+                  seconds:
+                    type: number
+                  rows:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ReportRow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/reports/main/plan:
+    get:
+      tags:
+        - reports
+      operationId: getReportPlan
+      summary: Фізичний план і метрики стадій опублікованого запуску (О4.4)
+      responses:
+        "200":
+          description: План і стадії
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [run, plan, stages]
+                properties:
+                  run:
+                    type: string
+                  options:
+                    type: object
+                  seconds:
+                    type: number
+                  plan:
+                    type: string
+                  stages:
+                    type: array
+                    items:
+                      type: object
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
 components:
   securitySchemes:
     apiToken:
       type: http
       scheme: bearer
   schemas:
+    ReportRefresh:
+      type: object
+      additionalProperties: false
+      properties:
+        dataset:
+          type: string
+          default: history
+        partitions:
+          type: integer
+          minimum: 1
+          maximum: 512
+          default: 16
+        broadcast:
+          type: string
+          enum: ["on", "off"]
+          default: "on"
+        skew:
+          type: string
+          enum: [none, aqe, salt]
+          default: none
+        salts:
+          type: integer
+          minimum: 2
+          maximum: 64
+          default: 16
+    ReportRow:
+      type: object
+      required: [zone_id, zone_name, dow, rentals, minutes_total, revenue_minor, avg_minutes, avg_revenue_minor]
+      properties:
+        zone_id:
+          type: string
+        zone_name:
+          type: string
+        dow:
+          type: integer
+          minimum: 1
+          maximum: 7
+          description: день тижня за місцевим часом зони, ISO (1 – понеділок)
+        rentals:
+          type: integer
+        minutes_total:
+          type: integer
+        revenue_minor:
+          type: integer
+          description: копійки
+        avg_minutes:
+          type: number
+        avg_revenue_minor:
+          type: number
+    Report:
+      type: object
+      required: [state, latest_run, published, check]
+      properties:
+        state:
+          type: string
+          enum: [never-run, running, done, failed]
+        latest_run:
+          type:
+            - object
+            - "null"
+        published:
+          type:
+            - object
+            - "null"
+          properties:
+            run:
+              type: string
+            rows:
+              type: array
+              items:
+                $ref: "#/components/schemas/ReportRow"
+        check:
+          type:
+            - object
+            - "null"
+          properties:
+            matches:
+              type: boolean
+            mismatches:
+              type: array
+              items:
+                type: object
     Decision:
       type: object
       required:

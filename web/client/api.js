@@ -119,3 +119,34 @@ export function money(minor, currency = "UAH") {
 // Моменти – у зоні області (Київ), незалежно від зони браузера.
 export const kyivTime = (iso) =>
     new Date(iso).toLocaleString("uk-UA", {timeZone: "Europe/Kyiv", dateStyle: "short", timeStyle: "medium"});
+
+// ---------------------------------------------------------------- ЛР4, О4.5: довга операція
+// Запуск – звичайний змінювальний запит з Idempotency-Key і повторами (mutate): сервер відповідає
+// 202 + Location: /v1/operations/{op} + Retry-After. Далі клієнт опитує стан операції, чекаючи між
+// запитами рівно стільки, скільки просить Retry-After (без нього – defaultMs), доки стан не стане
+// кінцевим (succeeded | failed) або не вичерпається загальний час очікування.
+
+export const startUnlock = (rentalId, options) =>
+    mutate("POST", `/v1/rentals/${encodeURIComponent(rentalId)}/unlocks`, {}, options);
+
+export class StillRunning extends Error {
+    constructor(operation) {
+        super("Операція ще виконується");
+        this.operation = operation;
+    }
+}
+
+export async function pollOperation(location, {
+    onState = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), callFn = call,
+    defaultMs = 2000, budgetMs = 120000,
+} = {}) {
+    const started = Date.now();
+    for (;;) {
+        const {data, headers} = await callFn("GET", location);
+        const retryAfterMs = 1000 * (Number(headers.get("retry-after")) || 0) || defaultMs;
+        onState(data, retryAfterMs);
+        if (data.status === "succeeded" || data.status === "failed") return data;
+        if (Date.now() - started + retryAfterMs > budgetMs) throw new StillRunning(data);
+        await sleep(retryAfterMs);
+    }
+}

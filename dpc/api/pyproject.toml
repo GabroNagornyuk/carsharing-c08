@@ -11,6 +11,8 @@ dependencies = [
     # the same Ray version runs in api (the client), ray-head and ray-worker: one image, one lock
     "ray[default]==2.59.0",
     "py-spy>=0.4.2",
+    "pyarrow>=26",
+    "tzdata>=2025.2",
 ]
 
 [dependency-groups]

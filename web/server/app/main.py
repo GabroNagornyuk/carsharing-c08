@@ -7,8 +7,9 @@ users.py (lab 3: cookie session, /v1/auth/*, /v1/me). Places for the next labs:
                     fault("after_commit_before_response")), cleanup of expired keys
   Lab 3 (C08): users.py (login, logout, /v1/me, staff role, D3.3 login limit), cars.py (staff function),
                     browser.py (O3.3: Origin / Sec-Fetch-Site check), CORS for CLIENT_ORIGIN with credentials
-  TODO (O4.1-O4.4)  long operation, outbox in the same transaction (publisher and handler are
-                    separate processes: app/publisher.py, app/worker.py)
+  Lab 4 (C08): operations.py (POST /v1/rentals/{id}/unlocks -> 202, GET /v1/operations/{op}),
+                    events.py (outbox rows in the same transaction, CloudEvents 1.0), publisher.py and
+                    worker.py are separate processes (services publisher, worker)
   TODO (O5.1)       POST /v1/ws-tickets; the gateway itself is app/gateway.py
   TODO (O6.3)       SIGTERM: lifecycle.start_draining(), finish started requests
 The contract of all routes is your openapi.yaml (start from openapi.example.yaml).
@@ -30,6 +31,7 @@ from . import (
     idempotency,
     metrics,
     middleware,
+    operations,
     problems,
     rentals,
     service,
@@ -65,6 +67,7 @@ telemetry.install(app)
 app.include_router(cars.router)
 app.include_router(rentals.router)
 app.include_router(users.router)
+app.include_router(operations.router)
 # О3.3: змінювальний запит зі стороннього Origin відхиляється до виконання дії
 app.add_middleware(browser.CsrfGuard)
 # Клієнт працює поза Compose на CLIENT_ORIGIN і звертається через nginx. О3.3: лише перелічені

@@ -1,5 +1,5 @@
-# Контракт частини Web, C08 «Каршеринг». Маршрути додаються з кожною ЛР; зараз – ЛР1–ЛР3.
-# x-course позначає роль маршруту для засобу check: main, list, object, update, cancel, staff-action.
+# Контракт частини Web, C08 «Каршеринг». Маршрути додаються з кожною ЛР; зараз – ЛР1–ЛР4.
+# x-course позначає роль маршруту для засобу check: main, list, object, update, cancel, staff-action, long-operation.
 # Приклади запитів посилаються на демодані migrations/900_seed.sql.
 openapi: 3.1.0
 info:
@@ -13,6 +13,10 @@ info:
     SameSite=Lax), `POST /v1/auth/logout` знищує сесію на сервері. `X-User-Id` більше не приймається.
     Змінювальні запити з Origin, якого немає в списку клієнта, або з `Sec-Fetch-Site: cross-site`
     без Origin відхиляються з 403 до виконання дії.
+    З ЛР4 розблокування – довга операція: `POST /v1/rentals/{id}/unlocks` відповідає 202 і
+    `Location: /v1/operations/{op}`, стан операції опитується з паузою `Retry-After`. Події
+    оренди (rental.created, unlock.requested, rental.started, rental.finished) публікуються в
+    Kafka (domain-events) через таблицю вихідних подій у форматі CloudEvents 1.0.
   license:
     name: MIT
     identifier: MIT
@@ -30,6 +34,8 @@ tags:
     description: Автомобілі
   - name: rentals
     description: Оренди (бронювання авто)
+  - name: operations
+    description: Довгі операції (ЛР4)
 
 paths:
   /health:
@@ -432,17 +438,30 @@ paths:
       tags:
         - rentals
       operationId: cancelRental
-      summary: Скасувати бронювання; повтор повертає вже зафіксований стан
+      summary: Скасувати бронювання або завершити оренду; повтор повертає вже зафіксований стан
       description: |
-        held → cancelled умовним записом `UPDATE … WHERE status = 'held'`. Повторне скасування
-        повертає той самий cancelled (`X-Already-Cancelled: true`) без жодної зміни: авто не
-        звільняється вдруге й нова оренда цього авто іншим водієм не зачіпається.
+        held → cancelled умовним записом `UPDATE … WHERE status = 'held'`; active → finished з
+        пробігом `km` і сумою: фактичні хвилини (округлені вгору) × тариф за хвилину + км × тариф
+        за кілометр, у копійках. Повтор повертає той самий cancelled чи finished
+        (`X-Already-Cancelled: true`) без жодної зміни: авто не звільняється вдруге, сума не
+        списується вдруге. Поки виконується розблокування – 409 `unlock-in-progress`.
       x-course: cancel
       parameters:
         - $ref: "#/components/parameters/RentalId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RentalClose"
+            examples:
+              finish:
+                summary: Завершити активну оренду з пробігом 12 км
+                value:
+                  km: 12
       responses:
         "200":
-          description: Оренда скасована (зараз або раніше)
+          description: Оренда скасована чи завершена (зараз або раніше)
           headers:
             ETag:
               $ref: "#/components/headers/ETag"
@@ -463,6 +482,129 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /v1/rentals/{id}/unlocks:
+    post:
+      tags:
+        - operations
+      operationId: requestUnlock
+      summary: Перевірка посвідчення й розблокування авто – довга операція, 202
+      description: |
+        Лише створює операцію (pending) і подію unlock.requested в таблиці вихідних подій – в
+        одній транзакції з ключем ідемпотентності. До сервісу авто звертається обробник події,
+        тож відповідь не чекає 2–8 с перевірки. Почати оренду можна лише за чинним бронюванням
+        (held і строк не минув), інакше 409. Повтор з тим самим `Idempotency-Key` повертає ту саму
+        операцію; друга операція для тієї самої оренди, поки перша не завершилась, – 409
+        `unlock-in-progress`.
+      x-course: long-operation
+      parameters:
+        - $ref: "#/components/parameters/RentalId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: Операцію прийнято (або збережена відповідь на повтор з тим самим ключем)
+          headers:
+            Location:
+              description: Адреса операції
+              schema:
+                type: string
+              example: /v1/operations/op-1b0c8f9e-7a52-4a8b-9b1e-3c2d4e5f6a7b
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
+              example:
+                id: op-1b0c8f9e-7a52-4a8b-9b1e-3c2d4e5f6a7b
+                kind: unlock
+                rental_id: 690eb3a7-cea6-4658-9fe3-6a7c8cbc7e71
+                status: pending
+                version: 1
+                attempts: 0
+                result: null
+                error: null
+                created_at: "2026-12-04T16:35:57.471531+00:00"
+                updated_at: "2026-12-04T16:35:57.471531+00:00"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
+  /v1/operations/{op}:
+    get:
+      tags:
+        - operations
+      operationId: getOperation
+      summary: Стан довгої операції (лише власнику)
+      description: |
+        pending → running → succeeded | failed. Поки стан не кінцевий, відповідь має `Retry-After` –
+        через скільки секунд питати знову. Чужа операція – 404, як і відсутня.
+      x-course: object
+      parameters:
+        - name: op
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Поточний стан операції
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
+              examples:
+                succeeded:
+                  summary: Авто розблоковано, оренда почалась
+                  value:
+                    id: op-1b0c8f9e-7a52-4a8b-9b1e-3c2d4e5f6a7b
+                    kind: unlock
+                    rental_id: 690eb3a7-cea6-4658-9fe3-6a7c8cbc7e71
+                    status: succeeded
+                    version: 3
+                    attempts: 1
+                    result:
+                      rental_id: 690eb3a7-cea6-4658-9fe3-6a7c8cbc7e71
+                      car_id: car-cen-001
+                      rental_status: active
+                      started_at: "2026-12-04T16:36:05.208915+00:00"
+                      effect_id: car-01f503bac8
+                    error: null
+                    created_at: "2026-12-04T16:35:57.471531+00:00"
+                    updated_at: "2026-12-04T16:36:05.208915+00:00"
+                failed:
+                  summary: Посвідчення не підтверджено
+                  value:
+                    id: op-5d1e2f3a-0b9c-4d8e-8f7a-6b5c4d3e2f1a
+                    kind: unlock
+                    rental_id: 690eb3a7-cea6-4658-9fe3-6a7c8cbc7e71
+                    status: failed
+                    version: 3
+                    attempts: 1
+                    result: null
+                    error:
+                      code: unlock-rejected
+                      reason: посвідчення не підтверджено
+                    created_at: "2026-12-04T16:35:57.471531+00:00"
+                    updated_at: "2026-12-04T16:36:03.102214+00:00"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
 components:
   securitySchemes:
@@ -638,6 +780,70 @@ components:
           type: integer
           minimum: 1
           maximum: 15
+    RentalClose:
+      type: object
+      additionalProperties: false
+      properties:
+        km:
+          type: integer
+          minimum: 0
+          maximum: 5000
+          default: 0
+          description: Пробіг оренди (лише для завершення активної оренди)
+    Operation:
+      type: object
+      required:
+        - id
+        - kind
+        - rental_id
+        - status
+        - version
+        - attempts
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          description: Також ключ ідемпотентності звернення до сервісу авто
+        kind:
+          type: string
+          enum:
+            - unlock
+        rental_id:
+          type: string
+        status:
+          type: string
+          enum:
+            - pending
+            - running
+            - succeeded
+            - failed
+        version:
+          type: integer
+        attempts:
+          type: integer
+          description: Скільки разів обробник звертався до сервісу авто
+        result:
+          type:
+            - object
+            - "null"
+          description: succeeded – оренда, момент початку, id ефекту в сервісі авто
+        error:
+          type:
+            - object
+            - "null"
+          description: failed – код і причина відмови
+          properties:
+            code:
+              type: string
+            reason:
+              type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
     Rental:
       type: object
       required:

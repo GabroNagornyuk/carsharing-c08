@@ -12,6 +12,9 @@ web:
     - О3.3   # CORS для походження клієнта, Origin / Sec-Fetch-Site для змінювальних запитів
     - О3.4   # вхід, вихід, чужий об'єкт, функція персоналу в клієнті
     - Д3.3   # обмеження спроб входу (LOGIN_MAX_FAILURES за LOGIN_WINDOW_MIN хв)
+    - О4.4   # відмови publisher_before_send і after_external_before_commit
+    - О4.5   # клієнт опитує операцію з Retry-After
+    - Д4.1   # формат подій CloudEvents 1.0
   # ЛР3: вхід – сесія в cookie session; шлях функції персоналу з конкретним авто демоданих
   roles:
     staff-action: {method: POST, path: /v1/cars/car-pod-003/service}
@@ -32,6 +35,8 @@ web:
     route: route
     status: status
     duration: duration_ms
+  # ЛР4: тимчасова недоступність симулятора «сервіс авто» (О4.3)
+  simulator_down: {method: POST, path: "http://localhost:8090/admin/unavailable?seconds=30"}
 
 dpc:
   openapi: dpc/openapi.yaml
@@ -42,6 +47,12 @@ dpc:
     - Д2.4   # послідовне, попарне й компенсоване сумування
     - О3.2   # IN_FLIGHT_LIMIT незавершених задач Ray
     - Д3.3   # Idempotency-Key для POST /v1/rental-starts
+    - О4.1   # Parquet з гарячим ключем airport (42 %)
+    - О4.4   # план, Exchange, часткове агрегування, перекіс
+    - О4.5   # втрата виконавця під час задачі
+    - Д4.1   # соління гарячого ключа (skew: salt)
+    - Д4.2   # розсилання довідника проти перетасування (broadcast: on|off)
+    - Д4.3   # атомарна публікація через вказівник CURRENT
   services:
     api: api
     ray-head: ray-head
@@ -64,6 +75,17 @@ dpc:
         - none
         - lock
         - local
+  # ЛР4: звіт GET /v1/reports/main, порівняння з еталоном за ключами (zone_id, dow)
+  reports:
+    path: /v1/reports/main
+    refresh: /v1/reports/main/refresh
+    state: state
+    field: published.rows
+    keys:
+      - zone_id
+      - dow
+    tolerance: 1.0e-9
+    ignore_fields: []
 
-# Наскрізний сценарій з'явиться з ЛР4 Web (розблокування передає команду старту оренди в DPC).
+# Наскрізний сценарій – після об'єднання частин (розблокування в Web передає команду старту оренди в DPC).
 scenario: []

@@ -59,3 +59,10 @@ MP_START = os.environ.get("MP_START", "")  # спосіб запуску про�
 RECEIVER_URL = os.environ.get("RECEIVER_URL", "http://api:8000")
 RAY_MAX_RETRIES = _int("RAY_MAX_RETRIES", 3)
 RAY_TASK_CPUS = _float("RAY_TASK_CPUS", 0.25)  # задача здебільшого чекає, тож кілька на одне ядро
+
+# ЛР4: пакетний звіт Spark. Шляхи – у спільному томі data (api, spark-runner, виконавці Spark)
+DATA_DIR = os.environ.get("DATA_DIR", "/data")
+REPORT_FACTS = os.environ.get("REPORT_FACTS", f"{DATA_DIR}/history")
+REPORT_DIM = os.environ.get("REPORT_DIM", f"{DATA_DIR}/zones")
+REPORTS_DIR = os.environ.get("REPORTS_DIR", f"{DATA_DIR}/reports")
+REPORT_TOLERANCE = _float("REPORT_TOLERANCE", 1e-9)  # відносний допуск середніх; лічильники й суми – точно

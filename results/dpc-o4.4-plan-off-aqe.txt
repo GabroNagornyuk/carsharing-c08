@@ -1,0 +1,214 @@
+== Physical Plan ==
+AdaptiveSparkPlan (38)
++- == Final Plan ==
+   ResultQueryStage (24), Statistics(sizeInBytes=8.0 EiB)
+   +- Execute InsertIntoHadoopFsRelationCommand (23)
+      +- WriteFiles (22)
+         +- * Project (21)
+            +- * HashAggregate (20)
+               +- ShuffleQueryStage (19), Statistics(sizeInBytes=31.4 KiB, rowCount=392)
+                  +- Exchange (18)
+                     +- * HashAggregate (17)
+                        +- * Project (16)
+                           +- * SortMergeJoin(skew=true) Inner (15)
+                              :- * Sort (7)
+                              :  +- AQEShuffleRead (6), skewed
+                              :     +- ShuffleQueryStage (5), Statistics(sizeInBytes=457.8 MiB, rowCount=1.00E+7)
+                              :        +- Exchange (4)
+                              :           +- * Filter (3)
+                              :              +- * ColumnarToRow (2)
+                              :                 +- Scan parquet  (1)
+                              +- * Sort (14)
+                                 +- AQEShuffleRead (13)
+                                    +- ShuffleQueryStage (12), Statistics(sizeInBytes=2.8 KiB, rowCount=40)
+                                       +- Exchange (11)
+                                          +- * Filter (10)
+                                             +- * ColumnarToRow (9)
+                                                +- Scan parquet  (8)
++- == Initial Plan ==
+   Execute InsertIntoHadoopFsRelationCommand (37)
+   +- WriteFiles (36)
+      +- Project (35)
+         +- HashAggregate (34)
+            +- HashAggregate (33)
+               +- Project (32)
+                  +- SortMergeJoin Inner (31)
+                     :- Sort (27)
+                     :  +- Exchange (26)
+                     :     +- Filter (25)
+                     :        +- Scan parquet  (1)
+                     +- Sort (30)
+                        +- Exchange (29)
+                           +- Filter (28)
+                              +- Scan parquet  (8)
+
+
+(1) Scan parquet 
+Output [4]: [zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Batched: true
+Location: InMemoryFileIndex [file:/data/history_big]
+PushedFilters: [IsNotNull(zone_id)]
+ReadSchema: struct<zone_id:string,start:timestamp,minutes:bigint,amount_minor:bigint>
+
+(2) ColumnarToRow [codegen id : 1]
+Input [4]: [zone_id#1, start#4, minutes#5L, amount_minor#7L]
+
+(3) Filter [codegen id : 1]
+Input [4]: [zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Condition : isnotnull(zone_id#1)
+
+(4) Exchange
+Input [4]: [zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Arguments: hashpartitioning(zone_id#1, 16), ENSURE_REQUIREMENTS, [plan_id=74]
+
+(5) ShuffleQueryStage
+Output [4]: [zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Arguments: 0
+
+(6) AQEShuffleRead
+Input [4]: [zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Arguments: skewed
+
+(7) Sort [codegen id : 3]
+Input [4]: [zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Arguments: [zone_id#1 ASC NULLS FIRST], false, 0
+
+(8) Scan parquet 
+Output [3]: [zone_id#8, zone_name#9, time_zone#11]
+Batched: true
+Location: InMemoryFileIndex [file:/data/zones]
+PushedFilters: [IsNotNull(zone_id)]
+ReadSchema: struct<zone_id:string,zone_name:string,time_zone:string>
+
+(9) ColumnarToRow [codegen id : 2]
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+
+(10) Filter [codegen id : 2]
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+Condition : isnotnull(zone_id#8)
+
+(11) Exchange
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+Arguments: hashpartitioning(zone_id#8, 16), ENSURE_REQUIREMENTS, [plan_id=96]
+
+(12) ShuffleQueryStage
+Output [3]: [zone_id#8, zone_name#9, time_zone#11]
+Arguments: 1
+
+(13) AQEShuffleRead
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+
+(14) Sort [codegen id : 4]
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+Arguments: [zone_id#8 ASC NULLS FIRST], false, 0
+
+(15) SortMergeJoin(skew=true) [codegen id : 5]
+Left keys [1]: [zone_id#1]
+Right keys [1]: [zone_id#8]
+Join type: Inner
+Join condition: None
+
+(16) Project [codegen id : 5]
+Output [5]: [zone_id#1, minutes#5L, amount_minor#7L, zone_name#9, (((dayofweek(cast(from_utc_timestamp(start#4, time_zone#11) as date)) + 5) % 7) + 1) AS _groupingexpression#30]
+Input [7]: [zone_id#1, start#4, minutes#5L, amount_minor#7L, zone_id#8, zone_name#9, time_zone#11]
+
+(17) HashAggregate [codegen id : 5]
+Input [5]: [zone_id#1, minutes#5L, amount_minor#7L, zone_name#9, _groupingexpression#30]
+Keys [3]: [zone_id#1, zone_name#9, _groupingexpression#30]
+Functions [3]: [partial_count(1), partial_sum(minutes#5L), partial_sum(amount_minor#7L)]
+Aggregate Attributes [3]: [count#31L, sum#32L, sum#33L]
+Results [6]: [zone_id#1, zone_name#9, _groupingexpression#30, count#34L, sum#35L, sum#36L]
+
+(18) Exchange
+Input [6]: [zone_id#1, zone_name#9, _groupingexpression#30, count#34L, sum#35L, sum#36L]
+Arguments: hashpartitioning(zone_id#1, zone_name#9, _groupingexpression#30, 16), ENSURE_REQUIREMENTS, [plan_id=234]
+
+(19) ShuffleQueryStage
+Output [6]: [zone_id#1, zone_name#9, _groupingexpression#30, count#34L, sum#35L, sum#36L]
+Arguments: 2
+
+(20) HashAggregate [codegen id : 6]
+Input [6]: [zone_id#1, zone_name#9, _groupingexpression#30, count#34L, sum#35L, sum#36L]
+Keys [3]: [zone_id#1, zone_name#9, _groupingexpression#30]
+Functions [3]: [count(1), sum(minutes#5L), sum(amount_minor#7L)]
+Aggregate Attributes [3]: [count(1)#25L, sum(minutes#5L)#26L, sum(amount_minor#7L)#27L]
+Results [6]: [zone_id#1, zone_name#9, _groupingexpression#30 AS dow#14, count(1)#25L AS rentals#15L, sum(minutes#5L)#26L AS minutes_total#16L, sum(amount_minor#7L)#27L AS revenue_minor#17L]
+
+(21) Project [codegen id : 6]
+Output [8]: [zone_id#1, zone_name#9, dow#14, rentals#15L, minutes_total#16L, revenue_minor#17L, (cast(minutes_total#16L as double) / cast(rentals#15L as double)) AS avg_minutes#28, (cast(revenue_minor#17L as double) / cast(rentals#15L as double)) AS avg_revenue_minor#29]
+Input [6]: [zone_id#1, zone_name#9, dow#14, rentals#15L, minutes_total#16L, revenue_minor#17L]
+
+(22) WriteFiles
+Input [8]: [zone_id#1, zone_name#9, dow#14, rentals#15L, minutes_total#16L, revenue_minor#17L, avg_minutes#28, avg_revenue_minor#29]
+
+(23) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/data/reports/runs/20261204-164948-2f8293/data, false, Parquet, [path=/data/reports/runs/20261204-164948-2f8293/data], ErrorIfExists, [zone_id, zone_name, dow, rentals, minutes_total, revenue_minor, avg_minutes, avg_revenue_minor]
+
+(24) ResultQueryStage
+Output: []
+Arguments: 3
+
+(25) Filter
+Input [4]: [zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Condition : isnotnull(zone_id#1)
+
+(26) Exchange
+Input [4]: [zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Arguments: hashpartitioning(zone_id#1, 16), ENSURE_REQUIREMENTS, [plan_id=51]
+
+(27) Sort
+Input [4]: [zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Arguments: [zone_id#1 ASC NULLS FIRST], false, 0
+
+(28) Filter
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+Condition : isnotnull(zone_id#8)
+
+(29) Exchange
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+Arguments: hashpartitioning(zone_id#8, 16), ENSURE_REQUIREMENTS, [plan_id=52]
+
+(30) Sort
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+Arguments: [zone_id#8 ASC NULLS FIRST], false, 0
+
+(31) SortMergeJoin
+Left keys [1]: [zone_id#1]
+Right keys [1]: [zone_id#8]
+Join type: Inner
+Join condition: None
+
+(32) Project
+Output [5]: [zone_id#1, minutes#5L, amount_minor#7L, zone_name#9, (((dayofweek(cast(from_utc_timestamp(start#4, time_zone#11) as date)) + 5) % 7) + 1) AS _groupingexpression#30]
+Input [7]: [zone_id#1, start#4, minutes#5L, amount_minor#7L, zone_id#8, zone_name#9, time_zone#11]
+
+(33) HashAggregate
+Input [5]: [zone_id#1, minutes#5L, amount_minor#7L, zone_name#9, _groupingexpression#30]
+Keys [3]: [zone_id#1, zone_name#9, _groupingexpression#30]
+Functions [3]: [partial_count(1), partial_sum(minutes#5L), partial_sum(amount_minor#7L)]
+Aggregate Attributes [3]: [count#31L, sum#32L, sum#33L]
+Results [6]: [zone_id#1, zone_name#9, _groupingexpression#30, count#34L, sum#35L, sum#36L]
+
+(34) HashAggregate
+Input [6]: [zone_id#1, zone_name#9, _groupingexpression#30, count#34L, sum#35L, sum#36L]
+Keys [3]: [zone_id#1, zone_name#9, _groupingexpression#30]
+Functions [3]: [count(1), sum(minutes#5L), sum(amount_minor#7L)]
+Aggregate Attributes [3]: [count(1)#25L, sum(minutes#5L)#26L, sum(amount_minor#7L)#27L]
+Results [6]: [zone_id#1, zone_name#9, _groupingexpression#30 AS dow#14, count(1)#25L AS rentals#15L, sum(minutes#5L)#26L AS minutes_total#16L, sum(amount_minor#7L)#27L AS revenue_minor#17L]
+
+(35) Project
+Output [8]: [zone_id#1, zone_name#9, dow#14, rentals#15L, minutes_total#16L, revenue_minor#17L, (cast(minutes_total#16L as double) / cast(rentals#15L as double)) AS avg_minutes#28, (cast(revenue_minor#17L as double) / cast(rentals#15L as double)) AS avg_revenue_minor#29]
+Input [6]: [zone_id#1, zone_name#9, dow#14, rentals#15L, minutes_total#16L, revenue_minor#17L]
+
+(36) WriteFiles
+Input [8]: [zone_id#1, zone_name#9, dow#14, rentals#15L, minutes_total#16L, revenue_minor#17L, avg_minutes#28, avg_revenue_minor#29]
+
+(37) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/data/reports/runs/20261204-164948-2f8293/data, false, Parquet, [path=/data/reports/runs/20261204-164948-2f8293/data], ErrorIfExists, [zone_id, zone_name, dow, rentals, minutes_total, revenue_minor, avg_minutes, avg_revenue_minor]
+
+(38) AdaptiveSparkPlan
+Output: []
+Arguments: isFinalPlan=true
+

@@ -9,7 +9,11 @@
 | `api/app/rental_starts.py` | наш код: приймання команд, обмежена черга, пул обробників, ресурс зони; диспетчер задач Ray з `IN_FLIGHT_LIMIT` і `Idempotency-Key` (ЛР3) |
 | `api/app/ray_tasks.py`, `effects.py` | наш код (ЛР3): задача Ray `start_rental` (виконавець) і приймач ефекту в одній транзакції |
 | `api/app/compute.py`, `integral.py` | наш код (ЛР2): `POST /v1/compute`, пул процесів, поділ і об'єднання, методи й сумування, режими спільної суми |
+| `api/app/reports.py` | наш код (ЛР4): запуск звіту через spark-runner, опублікований звіт, еталон без Spark і звірка, план |
+| `spark/jobs/report.py` | наш код (ЛР4): задача Spark звіту, варіанти з'єднання й усунення перекосу, атомарна публікація |
+| `tools/generator/spec.c08.json`, `columns.c08.py` | наш опис історії оренд і довідника зон для генератора комплекту (ЛР4) |
 | `api/app/*` (інші модулі) | каркас комплекту: токен, журнал, Problem Details, /health, /metrics |
 | `openapi.yaml` | контракт сервісу `api` |
 | `client/` | вебклієнт платформи |
-| `spark/`, `coordinator/`, `tools/`, `docs/`, `configs/` | засоби комплекту для наступних ЛР |
+| `spark/runner.py`, `spark/Dockerfile`, `tools/generator/generate_history.py`, `tools/spark_stages.py` | засоби комплекту, використані в ЛР4 |
+| `coordinator/`, `tools/`, `docs/`, `configs/` | засоби комплекту для наступних ЛР |

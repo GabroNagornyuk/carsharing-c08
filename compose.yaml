@@ -1,6 +1,33 @@
 # C08 Каршеринг – спільний запуск частин Web і DPC. З кореня репозиторію:
 #   docker compose up -d --build
-# Сервіси додаються лабораторна за лабораторною; зараз – ЛР1–ЛР3 обох курсів.
+# Сервіси додаються лабораторна за лабораторною; зараз – ЛР1–ЛР4 обох курсів.
+# Великий набір для дослідів ЛР4 DPC (10^7 рядків): docker compose run --rm datagen-big
+
+x-after-broker: &after-broker
+  migrate:
+    condition: service_completed_successfully
+  broker-init:
+    condition: service_completed_successfully
+
+x-spark: &spark
+  build:
+    context: ./dpc
+    dockerfile: spark/Dockerfile
+  image: carsharing-dpc-spark:${APP_TAG:-dev}
+  environment:
+    SPARK_CONF_DIR: /opt/spark-conf
+  volumes:
+    - data:/data
+    - ./dpc/spark/jobs:/jobs:ro
+    - ./dpc/configs/spark/spark-defaults.conf:/opt/spark-conf/spark-defaults.conf:ro
+  restart: unless-stopped
+
+x-spark-worker: &spark-worker
+  <<: *spark
+  command: ["spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
+            "--cores", "2", "--memory", "2g"]
+  depends_on:
+    - spark-master
 
 x-web-server: &web-server
   build: ./web/server
@@ -15,6 +42,11 @@ x-web-server: &web-server
     SESSION_TTL_MIN: ${SESSION_TTL_MIN:-60}
     LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-5}
     LOGIN_WINDOW_MIN: ${LOGIN_WINDOW_MIN:-15}
+    # ЛР4: брокер, симулятор «сервіс авто», повтори обробника
+    KAFKA_BOOTSTRAP: broker:9092
+    EXTERNAL_URL: http://external-sim:8000
+    EXTERNAL_TIMEOUT_S: ${EXTERNAL_TIMEOUT_S:-12}
+    OPERATION_RETRY_AFTER_S: ${OPERATION_RETRY_AFTER_S:-2}
     FAULTS: "on"
   depends_on:
     migrate:
@@ -83,6 +115,87 @@ services:
       - app-b
     restart: unless-stopped
 
+  # ЛР4 Web: брокер Kafka (KRaft, один вузол), теми domain-events, domain-events.dlq, notifications
+  broker:
+    image: apache/kafka:4.3.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://broker:9092,EXTERNAL://localhost:${KAFKA_HOST_PORT:-9094}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@broker:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    ports:
+      - "${KAFKA_HOST_PORT:-9094}:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 3s
+      retries: 40
+    restart: unless-stopped
+  broker-init:
+    image: apache/kafka:4.3.1
+    command: ["sh", "/scripts/topics.sh"]
+    environment:
+      BOOTSTRAP: broker:9092
+      TOPICS: domain-events:3 domain-events.dlq:1 notifications:3
+    volumes:
+      - ./web/configs/broker/kafka:/scripts:ro
+    depends_on:
+      broker:
+        condition: service_healthy
+    restart: "no"
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.5.0
+    environment:
+      KAFKA_CLUSTERS_0_NAME: carsharing
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: broker:9092
+    ports:
+      - "${KAFKA_UI_PORT:-8085}:8080"
+    depends_on:
+      broker:
+        condition: service_healthy
+
+  # публікатор таблиці вихідних подій і обробник подій – окремі процеси з образу сервера
+  publisher:
+    <<: *web-server
+    command: ["python", "-m", "app.publisher"]
+    environment:
+      <<: *web-env
+      INSTANCE: publisher
+    depends_on: *after-broker
+  worker:
+    <<: *web-server
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *web-env
+      INSTANCE: worker
+      GROUP_ID: worker
+    depends_on: *after-broker
+
+  # симулятор «сервіс авто» з картки C08: POST /unlock, 2–8 с, 10 % «посвідчення не підтверджено»
+  external-sim:
+    build: ./web/tools/external-sim
+    image: carsharing-external-sim:${APP_TAG:-dev}
+    environment:
+      SIM_NAME: car-service
+      SIM_ROUTE: /unlock
+      SIM_DELAY_MS: ${SIM_DELAY_MS:-2000-8000}
+      SIM_REJECT_SHARE: ${SIM_REJECT_SHARE:-0.1}
+      SIM_ERROR_SHARE: ${SIM_ERROR_SHARE:-0.05}
+      SIM_REJECT_REASONS: "посвідчення не підтверджено"
+      SIM_SEED: ${SIM_SEED:-}
+      SIM_STATE_FILE: /data/state.jsonl
+    volumes:
+      - simdata:/data
+    ports:
+      - "${SIM_PORT:-8090}:8000"
+    restart: unless-stopped
+
   # ---------------------------------------------------------------- DPC
   # Один образ для api, ray-head і ray-worker: версії Python і Ray у клієнті й на вузлах однакові,
   # а вузли імпортують код задач (app/ray_tasks.py).
@@ -106,11 +219,15 @@ services:
       RECEIVER_URL: http://api:8000
       IN_FLIGHT_LIMIT: ${IN_FLIGHT_LIMIT:-8}
       RAY_MAX_RETRIES: ${RAY_MAX_RETRIES:-3}
+      # ЛР4: звіт Spark запускає spark-runner; дані й результати – у спільному томі data
+      RUNNER_URL: http://spark-runner:8000
+      DATA_DIR: /data
       FAULTS: "on"
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
       - faults:/faults
+      - data:/data
     stop_grace_period: 120s
     depends_on:
       migrate:
@@ -151,6 +268,47 @@ services:
       - ray-head
     restart: unless-stopped
 
+  # ЛР4 DPC: Spark standalone (майстер, 2 вузли × 2 ядра), запускач задач, сервер історії
+  spark-master:
+    <<: *spark
+    command: ["spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master"]
+    ports:
+      - "${SPARK_MASTER_UI_PORT:-8280}:8080"
+  spark-worker-1: *spark-worker
+  spark-worker-2: *spark-worker
+  spark-runner:
+    <<: *spark
+    command: ["python", "/runner/runner.py"]
+    ports:
+      - "${SPARK_JOB_UI_PORT:-4040}:4040"
+    depends_on:
+      - spark-master
+      - datagen
+  spark-history:
+    <<: *spark
+    command: ["sh", "-c", "mkdir -p /data/spark-events && exec spark-class org.apache.spark.deploy.history.HistoryServer"]
+    ports:
+      - "${SPARK_HISTORY_PORT:-18080}:18080"
+  # невеликий відтворюваний набір О4.2 (2·10^5 рядків, seed 8) – якщо його ще немає в томі data
+  datagen:
+    <<: *spark
+    command: ["sh", "-c", "[ -d /data/history ] || python /generator/generate_history.py /generator/spec.c08.json --out /data --extend /generator/columns.c08.py"]
+    volumes:
+      - data:/data
+      - ./dpc/tools/generator:/generator:ro
+    restart: "no"
+  # великий набір О4.1 для дослідів О4.4/О4.5: docker compose run --rm datagen-big
+  datagen-big:
+    <<: *spark
+    profiles: ["big"]
+    command: ["sh", "-c", "rm -rf /data/big-tmp && python /generator/generate_history.py /generator/spec.c08.json --out /data/big-tmp --rows ${BIG_ROWS:-10000000} --jobs 4 --extend /generator/columns.c08.py && rm -rf /data/history_big && mv /data/big-tmp/history /data/history_big && rm -rf /data/big-tmp"]
+    volumes:
+      - data:/data
+      - ./dpc/tools/generator:/generator:ro
+    restart: "no"
+
 volumes:
   pgdata:
   faults:
+  simdata:
+  data:

@@ -128,7 +128,8 @@ def dpc_checks() -> None:
 def cleanup() -> None:
     if created:
         with psycopg.connect(DB) as conn:
-            conn.execute("UPDATE rental SET status = 'cancelled', version = version + 1 WHERE id = ANY(%s)", (created,))
+            conn.execute("UPDATE rental SET status = 'cancelled', version = version + 1"
+                         " WHERE id = ANY(%s) AND status IN ('held', 'active')", (created,))
 
 
 if __name__ == "__main__":

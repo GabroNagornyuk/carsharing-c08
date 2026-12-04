@@ -58,9 +58,11 @@
     <legend>Мої оренди</legend>
     <button id="mine">Оновити</button>
     <table>
-        <thead><tr><th>Оренда</th><th>Авто</th><th>Стан</th><th>Створена</th></tr></thead>
-        <tbody id="rentals"><tr><td colspan="4" class="muted">—</td></tr></tbody>
+        <thead><tr><th>Оренда</th><th>Авто</th><th>Стан</th><th>Створена</th><th></th></tr></thead>
+        <tbody id="rentals"><tr><td colspan="5" class="muted">—</td></tr></tbody>
     </table>
+    <p class="muted">Розблокування – довга операція (ЛР4): сервіс авто перевіряє посвідчення 2–8 с, клієнт
+        опитує її стан з паузою Retry-After. <label>Пробіг під час завершення, км <input id="km" type="number" value="12" min="0" max="5000" style="width:5rem"></label></p>
 </fieldset>
 
 <fieldset>
@@ -77,7 +79,7 @@
 <div id="result"></div>
 
 <script type="module">
-    import {call, kyivTime, login, logout, me, money, mutate, Problem, UnknownResult} from "./api.js";
+    import {call, kyivTime, login, logout, me, money, mutate, pollOperation, Problem, startUnlock, StillRunning, UnknownResult} from "./api.js";
 
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
@@ -146,9 +148,14 @@
     async function loadRentals() {
         try {
             const {data} = await call("GET", "/v1/rentals");
-            $("rentals").innerHTML = (data.items ?? []).map((r) => `<tr><td><code>${esc(r.id)}</code></td>
-                <td>${esc(r.car_id)}</td><td>${esc(r.status)}</td><td>${esc(kyivTime(r.created_at))}</td></tr>`).join("")
-                || `<tr><td colspan="4" class="muted">оренд немає</td></tr>`;
+            $("rentals").innerHTML = (data.items ?? []).map((r) => `<tr><td><code>${esc(r.id.slice(0, 8))}…</code></td>
+                <td>${esc(r.car_id)}</td><td>${esc(r.status)}${r.amount ? ` · ${money(r.amount.amount_minor, r.amount.currency)}` : ""}</td>
+                <td>${esc(kyivTime(r.created_at))}</td><td>${r.status === "held"
+                    ? `<button data-unlock="${esc(r.id)}">Розблокувати</button> <button data-close="${esc(r.id)}">Скасувати</button>`
+                    : r.status === "active" ? `<button data-close="${esc(r.id)}">Завершити</button>` : ""}</td></tr>`).join("")
+                || `<tr><td colspan="5" class="muted">оренд немає</td></tr>`;
+            $("rentals").querySelectorAll("button[data-unlock]").forEach((b) => (b.onclick = () => unlock(b.dataset.unlock)));
+            $("rentals").querySelectorAll("button[data-close]").forEach((b) => (b.onclick = () => closeRental(b.dataset.close)));
         } catch (error) {
             showProblem(error);
         }
@@ -202,6 +209,45 @@
         } catch (error) {
             showProblem(error);
         }
+    }
+
+    // ЛР4, О4.5: запуск операції й опитування її стану з дотриманням Retry-After
+    async function unlock(rentalId) {
+        try {
+            const {status, headers, data} = await startUnlock(rentalId);
+            const location = headers.get("location") ?? `/v1/operations/${data.id}`;
+            const op = await pollOperation(location, {onState: (o, ms) => ($("result").innerHTML = `<div class="card">
+                ${status} · Операцію <code>${esc(o.id)}</code> прийнято. Стан: <b>${esc(o.status)}</b>
+                · звернень до сервісу авто: ${esc(o.attempts)} · наступна перевірка через ${ms / 1000} с (Retry-After)</div>`)});
+            if (op.status === "succeeded") {
+                ok(`<b>Авто розблоковано</b> – оренда почалася о ${esc(kyivTime(op.result.started_at))} (Київ)<br>
+                    <span class="muted">операція <code>${esc(op.id)}</code> · версія ${esc(op.version)} · ефект ${esc(op.result.effect_id)}</span>`);
+            } else {
+                $("result").innerHTML = `<div class="card problem"><b>Розблокування не вдалося</b><br>
+                    Причина: ${esc(op.error?.reason)} <span class="muted">(${esc(op.error?.code)})</span><br>
+                    <span class="muted">операція <code>${esc(op.id)}</code> · бронювання лишається чинним до свого строку</span></div>`;
+            }
+        } catch (error) {
+            if (error instanceof StillRunning) {
+                $("result").innerHTML = `<div class="card problem"><b>Операція ще виконується</b> – перевірте пізніше:
+                    <code>${esc(error.operation.id)}</code></div>`;
+            } else showProblem(error);
+        }
+        loadRentals();
+    }
+
+    async function closeRental(rentalId) {
+        try {
+            const {data, headers} = await call("POST", `/v1/rentals/${encodeURIComponent(rentalId)}/cancel`,
+                {body: {km: Number($("km").value) || 0}});
+            ok(data.status === "finished"
+                ? `<b>Оренду завершено</b>: ${esc(data.km)} км, до сплати ${money(data.amount.amount_minor, data.amount.currency)}${headers.get("x-already-cancelled") === "true" ? " (повтор – не списано вдруге)" : ""}`
+                : `<b>Бронювання скасовано</b>`);
+        } catch (error) {
+            showProblem(error);
+        }
+        loadRentals();
+        loadCars();
     }
 
     refreshAll();

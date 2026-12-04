@@ -1,0 +1,58 @@
+{
+ "run": "20261204-164828-fb404c",
+ "state": "done",
+ "killed_at_s": 21.22,
+ "kill": "pkill -9 -n -f CoarseGrainedExecutorBackend",
+ "job_seconds": 31.07,
+ "matches_reference": true,
+ "published_is_this_run": true,
+ "executors": [
+  {
+   "id": "0",
+   "active": true,
+   "remove_reason": null,
+   "completed_tasks": 30,
+   "failed_tasks": 0
+  },
+  {
+   "id": "1",
+   "active": false,
+   "remove_reason": "Command exited with code 137",
+   "completed_tasks": 6,
+   "failed_tasks": 2
+  },
+  {
+   "id": "2",
+   "active": true,
+   "remove_reason": null,
+   "completed_tasks": 16,
+   "failed_tasks": 4
+  }
+ ],
+ "stages_with_retries": [
+  {
+   "stage": 2,
+   "attempt": 1,
+   "name": "parquet at DirectMethodHandleAccessor.java:103",
+   "tasks": 3,
+   "max_ms": 2735,
+   "median_ms": 2731,
+   "max_records": 2457600,
+   "median_records": 2457600,
+   "failed_tasks": 0,
+   "shuffle_read_records": 0
+  },
+  {
+   "stage": 4,
+   "attempt": 1,
+   "name": "parquet at DirectMethodHandleAccessor.java:103",
+   "tasks": 5,
+   "max_ms": 2188,
+   "median_ms": 422,
+   "max_records": 446634,
+   "median_records": 148589,
+   "failed_tasks": 0,
+   "shuffle_read_records": 1041310
+  }
+ ]
+}

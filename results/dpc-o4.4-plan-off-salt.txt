@@ -1,0 +1,114 @@
+== Physical Plan ==
+Execute InsertIntoHadoopFsRelationCommand (20)
++- WriteFiles (19)
+   +- * Project (18)
+      +- * HashAggregate (17)
+         +- Exchange (16)
+            +- * HashAggregate (15)
+               +- * Project (14)
+                  +- * SortMergeJoin Inner (13)
+                     :- * Sort (6)
+                     :  +- Exchange (5)
+                     :     +- * Project (4)
+                     :        +- * Filter (3)
+                     :           +- * ColumnarToRow (2)
+                     :              +- Scan parquet  (1)
+                     +- * Sort (12)
+                        +- Exchange (11)
+                           +- * Generate (10)
+                              +- * Filter (9)
+                                 +- * ColumnarToRow (8)
+                                    +- Scan parquet  (7)
+
+
+(1) Scan parquet 
+Output [5]: [rental_id#0, zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Batched: true
+Location: InMemoryFileIndex [file:/data/history_big]
+PushedFilters: [IsNotNull(zone_id)]
+ReadSchema: struct<rental_id:string,zone_id:string,start:timestamp,minutes:bigint,amount_minor:bigint>
+
+(2) ColumnarToRow [codegen id : 1]
+Input [5]: [rental_id#0, zone_id#1, start#4, minutes#5L, amount_minor#7L]
+
+(3) Filter [codegen id : 1]
+Input [5]: [rental_id#0, zone_id#1, start#4, minutes#5L, amount_minor#7L]
+Condition : (isnotnull(zone_id#1) AND CASE WHEN (zone_id#1 = airport) THEN isnotnull(pmod(xxhash64(rental_id#0, 42), 16)) ELSE true END)
+
+(4) Project [codegen id : 1]
+Output [5]: [zone_id#1, start#4, minutes#5L, amount_minor#7L, CASE WHEN (zone_id#1 = airport) THEN pmod(xxhash64(rental_id#0, 42), 16) ELSE 0 END AS salt#14L]
+Input [5]: [rental_id#0, zone_id#1, start#4, minutes#5L, amount_minor#7L]
+
+(5) Exchange
+Input [5]: [zone_id#1, start#4, minutes#5L, amount_minor#7L, salt#14L]
+Arguments: hashpartitioning(zone_id#1, salt#14L, 16), ENSURE_REQUIREMENTS, [plan_id=91]
+
+(6) Sort [codegen id : 2]
+Input [5]: [zone_id#1, start#4, minutes#5L, amount_minor#7L, salt#14L]
+Arguments: [zone_id#1 ASC NULLS FIRST, salt#14L ASC NULLS FIRST], false, 0
+
+(7) Scan parquet 
+Output [3]: [zone_id#8, zone_name#9, time_zone#11]
+Batched: true
+Location: InMemoryFileIndex [file:/data/zones]
+PushedFilters: [IsNotNull(zone_id)]
+ReadSchema: struct<zone_id:string,zone_name:string,time_zone:string>
+
+(8) ColumnarToRow [codegen id : 3]
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+
+(9) Filter [codegen id : 3]
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+Condition : isnotnull(zone_id#8)
+
+(10) Generate [codegen id : 3]
+Input [3]: [zone_id#8, zone_name#9, time_zone#11]
+Arguments: explode(CASE WHEN (zone_id#8 = airport) THEN org.apache.spark.sql.catalyst.expressions.UnsafeArrayData@f1dd012b ELSE [0] END), [zone_id#8, zone_name#9, time_zone#11], false, [salt#16]
+
+(11) Exchange
+Input [4]: [zone_id#8, zone_name#9, time_zone#11, salt#16]
+Arguments: hashpartitioning(zone_id#8, cast(salt#16 as bigint), 16), ENSURE_REQUIREMENTS, [plan_id=101]
+
+(12) Sort [codegen id : 4]
+Input [4]: [zone_id#8, zone_name#9, time_zone#11, salt#16]
+Arguments: [zone_id#8 ASC NULLS FIRST, cast(salt#16 as bigint) ASC NULLS FIRST], false, 0
+
+(13) SortMergeJoin [codegen id : 5]
+Left keys [2]: [zone_id#1, salt#14L]
+Right keys [2]: [zone_id#8, cast(salt#16 as bigint)]
+Join type: Inner
+Join condition: None
+
+(14) Project [codegen id : 5]
+Output [5]: [zone_id#1, minutes#5L, amount_minor#7L, zone_name#9, (((dayofweek(cast(from_utc_timestamp(start#4, time_zone#11) as date)) + 5) % 7) + 1) AS _groupingexpression#33]
+Input [9]: [zone_id#1, start#4, minutes#5L, amount_minor#7L, salt#14L, zone_id#8, zone_name#9, time_zone#11, salt#16]
+
+(15) HashAggregate [codegen id : 5]
+Input [5]: [zone_id#1, minutes#5L, amount_minor#7L, zone_name#9, _groupingexpression#33]
+Keys [3]: [zone_id#1, zone_name#9, _groupingexpression#33]
+Functions [3]: [partial_count(1), partial_sum(minutes#5L), partial_sum(amount_minor#7L)]
+Aggregate Attributes [3]: [count#34L, sum#35L, sum#36L]
+Results [6]: [zone_id#1, zone_name#9, _groupingexpression#33, count#37L, sum#38L, sum#39L]
+
+(16) Exchange
+Input [6]: [zone_id#1, zone_name#9, _groupingexpression#33, count#37L, sum#38L, sum#39L]
+Arguments: hashpartitioning(zone_id#1, zone_name#9, _groupingexpression#33, 16), ENSURE_REQUIREMENTS, [plan_id=110]
+
+(17) HashAggregate [codegen id : 6]
+Input [6]: [zone_id#1, zone_name#9, _groupingexpression#33, count#37L, sum#38L, sum#39L]
+Keys [3]: [zone_id#1, zone_name#9, _groupingexpression#33]
+Functions [3]: [count(1), sum(minutes#5L), sum(amount_minor#7L)]
+Aggregate Attributes [3]: [count(1)#28L, sum(minutes#5L)#29L, sum(amount_minor#7L)#30L]
+Results [6]: [zone_id#1, zone_name#9, _groupingexpression#33 AS dow#17, count(1)#28L AS rentals#18L, sum(minutes#5L)#29L AS minutes_total#19L, sum(amount_minor#7L)#30L AS revenue_minor#20L]
+
+(18) Project [codegen id : 6]
+Output [8]: [zone_id#1, zone_name#9, dow#17, rentals#18L, minutes_total#19L, revenue_minor#20L, (cast(minutes_total#19L as double) / cast(rentals#18L as double)) AS avg_minutes#31, (cast(revenue_minor#20L as double) / cast(rentals#18L as double)) AS avg_revenue_minor#32]
+Input [6]: [zone_id#1, zone_name#9, dow#17, rentals#18L, minutes_total#19L, revenue_minor#20L]
+
+(19) WriteFiles
+Input [8]: [zone_id#1, zone_name#9, dow#17, rentals#18L, minutes_total#19L, revenue_minor#20L, avg_minutes#31, avg_revenue_minor#32]
+
+(20) Execute InsertIntoHadoopFsRelationCommand
+Input: []
+Arguments: file:/data/reports/runs/20261204-165018-8ce8a6/data, false, Parquet, [path=/data/reports/runs/20261204-165018-8ce8a6/data], ErrorIfExists, [zone_id, zone_name, dow, rentals, minutes_total, revenue_minor, avg_minutes, avg_revenue_minor]
+
