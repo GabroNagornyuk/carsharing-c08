@@ -65,3 +65,13 @@ OUTBOX_POLL_S = _float("OUTBOX_POLL_S", 0.2)      # пауза, коли нео�
 EXTERNAL_ROUTE = os.environ.get("EXTERNAL_ROUTE", "/unlock")  # маршрут симулятора «сервіс авто»
 EXTERNAL_TIMEOUT_S = _float("EXTERNAL_TIMEOUT_S", 12.0)       # симулятор відповідає за 2–8 с
 EXTERNAL_RETRY_MAX_S = _float("EXTERNAL_RETRY_MAX_S", 10.0)   # найдовша пауза між повторами при 503/тайм-ауті
+
+# ЛР5 Web: квиток WebSocket, шлюзи, передавання старту оренди в DPC
+WS_TICKET_TTL_S = _int("WS_TICKET_TTL_S", 30)            # строк дії одноразового квитка (О5.1)
+WS_SESSION_CHECK_S = _float("WS_SESSION_CHECK_S", 15.0)  # шлюз перевіряє, чи сесії з'єднань ще чинні
+WS_BUFFER = _int("WS_BUFFER", 256)                       # повідомлень у черзі одного з'єднання
+HEARTBEAT_S = _float("HEARTBEAT_S", 20.0)                # Д5.5: період ping (менший за proxy_read_timeout 60 с)
+NOTIFICATIONS_TOPIC = os.environ.get("NOTIFICATIONS_TOPIC", "notifications")
+DPC_URL = os.environ.get("DPC_URL", "http://localhost:8000")   # сервіс DPC (спільний проєкт)
+DPC_TOKEN = os.environ.get("DPC_TOKEN", "dev-token")
+DPC_RETRY_MAX_S = _float("DPC_RETRY_MAX_S", 10.0)

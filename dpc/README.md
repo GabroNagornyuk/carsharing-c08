@@ -12,6 +12,7 @@
 | `api/app/reports.py` | наш код (ЛР4): запуск звіту через spark-runner, опублікований звіт, еталон без Spark і звірка, план |
 | `spark/jobs/report.py` | наш код (ЛР4): задача Spark звіту, варіанти з'єднання й усунення перекосу, атомарна публікація |
 | `tools/generator/spec.c08.json`, `columns.c08.py` | наш опис історії оренд і довідника зон для генератора комплекту (ЛР4) |
+| `spark/jobs/stream.py`, `api/app/panel.py`, `tools/generator/telemetry_c08.py` | наш код (ЛР5): потокова задача telemetry, панель фіналізованих вікон і пакетний розрахунок, генератор подій і сценаріїв |
 | `api/app/*` (інші модулі) | каркас комплекту: токен, журнал, Problem Details, /health, /metrics |
 | `openapi.yaml` | контракт сервісу `api` |
 | `client/` | вебклієнт платформи |

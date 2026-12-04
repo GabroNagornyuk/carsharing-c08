@@ -11,7 +11,9 @@ Where each lab plugs in (item numbers of the guide):
   Lab 4 (C08): reports.py - POST /v1/reports/main/refresh starts spark/jobs/report.py through
                     spark-runner (RUNNER_URL), GET /v1/reports/main (published report + check against
                     the reference), /reference (plain Python, no Spark), /plan (plan and stage metrics)
-  TODO (O5.x)       GET /v1/panel, /v1/panel/batch: the windows written by your stream job
+  Lab 5 (C08): panel.py - GET /v1/panel (finalized windows written by spark/jobs/stream.py),
+                    /v1/panel/batch (the same events and rules without Spark); rental_starts.py -
+                    POST /v1/rental-starts/{id}/end (joint project: the end of a Web rental frees the car)
   TODO (O6.x)       GET /v1/coordinator, /v1/history; coordinators are separate processes
 Protect your /v1 routers with `dependencies=[Depends(auth.require_token)]`.
 """
@@ -23,7 +25,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import compute, config, db, effects, middleware, problems, rental_starts, reports, service
+from . import compute, config, db, effects, middleware, panel, problems, rental_starts, reports, service
 from .jsonlog import log
 
 
@@ -58,3 +60,4 @@ app.include_router(rental_starts.router)
 app.include_router(effects.router)
 app.include_router(compute.router)
 app.include_router(reports.router)
+app.include_router(panel.router)

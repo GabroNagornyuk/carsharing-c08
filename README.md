@@ -10,7 +10,7 @@
 | Курси | «Обмін даними у Web-застосунках» (Web) · «Розподілені та паралельні обчислення» (DPC) |
 | Тема | C08. Каршеринг |
 | Автори | Володимир Нагорнюк, Владислав Даценко |
-| Стан | виконано ЛР1–ЛР4 обох курсів |
+| Стан | виконано ЛР1–ЛР5 обох курсів |
 
 ## 2. Проєкт
 
@@ -67,15 +67,27 @@ stateDiagram-v2
 **Зовнішня система й події (Web ЛР4).** Симулятор «сервіс авто» `POST /unlock` відповідає за 2–8 с; 10 % –
 «посвідчення не підтверджено», 5 % – тимчасова `503`; ефект – одна оренда на команду. Події в темі `domain-events`
 (CloudEvents 1.0): `rental.created`, `unlock.requested`, `rental.started`, `rental.finished`; ключ повідомлення – id
-оренди. Сповіщення користувачу (`car.unlocked`, `unlock.rejected`) записуються в таблицю `notification`; доставка
-наживо – ЛР5.
+оренди. Сповіщення користувачу (`car.unlocked`, `unlock.rejected`) записуються в таблицю `notification` з позицією в
+стрічці користувача й доставляються наживо через WebSocket (ЛР5).
+
+**Сповіщення наживо (Web ЛР5).** Клієнт бере одноразовий квиток `POST /v1/ws-tickets` (30 с) і підключається до
+`/v1/ws?ticket=` через nginx до одного з двох шлюзів. Обробник ЛР4 у тій самій транзакції, що й результат
+розблокування, пише сповіщення й вихідну подію в тему `notifications` (ключ – id користувача); кожен шлюз читає всю
+тему власною групою споживачів і надсилає сповіщення з'єднанням адресата. Пропущене клієнт дочитує зі стрічки
+`GET /v1/me/notifications?after=` до межі `/head`.
+
+**Потік DPC (ЛР5).** Тема `telemetry` (одна партиція): подія `{event_id, car_id, zone, power_kw, event_time}` –
+вимір потужності авто (кВт, один знак; рекуперація від'ємна). Генератор [telemetry_c08.py](dpc/tools/generator/telemetry_c08.py):
+20 авто демоданих, кожне раз на 60 с з 06:00 протягом 120 хв (2 400 подій, однакові проміжки – як вимагає картка
+для контрольного набору). Показник – середнє `power_kw` за `car_id` у ковзному вікні 15 хв із кроком 1 хв;
+допустиме запізнення 5 хв (картка: блок у підземному паркінгу надсилає дані до 5 хв пізніше).
 
 **Звіт DPC (ЛР4).** Історія оренд у Parquet (`rental_id, zone_id, car_class, car_id, start, minutes, km,
 amount_minor`) і довідник зон (`zone_id, zone_name, city, time_zone`); гарячий ключ – аеропорт (42 % рядків).
 День тижня береться за місцевим часом зони з довідника.
 
-**Наступні ЛР за карткою.** Зміна Web (ЛР6) – страхування оренди за окрему плату. Потік DPC (ЛР5) – топік `telemetry`,
-ковзне вікно 15 хв із кроком 1 хв, середнє `power_kw` за `car_id`. Роль DPC (ЛР6) – служба віддаленого блокування авто.
+**Наступні ЛР за карткою.** Зміна Web (ЛР6) – страхування оренди за окрему плату. Роль DPC (ЛР6) – служба
+віддаленого блокування авто.
 
 ## 3. Архітектура
 
@@ -90,7 +102,15 @@ flowchart LR
     PUB -->|CloudEvents| K[[Kafka<br/>domain-events]]
     K --> WK[worker<br/>група worker]
     WK -->|POST /unlock<br/>Idempotency-Key = op| SIM[external-sim<br/>«сервіс авто»]
-    WK -->|одна транзакція| PG
+    WK -->|одна транзакція:<br/>результат + сповіщення| PG
+    PUB -->|notifications<br/>ключ = користувач| K2[[Kafka<br/>notifications]]
+    K2 --> GA[gateway-a]
+    K2 --> GB[gateway-b]
+    WC -->|WebSocket /v1/ws?ticket=| N
+    N -->|"= /v1/ws"| GA
+    N --> GB
+    K --> BR[dpc-bridge<br/>група dpc-bridge]
+    BR -->|POST /v1/rental-starts<br/>command_id = rental_id| API
     DC[клієнт DPC / сценарії<br/>:8083] -->|HTTP, Bearer| API[api :8000]
     API --> Q[[обмежена черга]] --> D[диспетчер<br/>≤ IN_FLIGHT_LIMIT задач]
     D -->|ray://ray-head:10001| RAY[ray-head + ray-worker<br/>задача start_rental]
@@ -101,6 +121,9 @@ flowchart LR
     SR --> SM[spark-master] --> SW[spark-worker-1, 2<br/>виконавці]
     SW -->|Parquet| DATA[(том data:<br/>history, zones, reports)]
     API -->|еталон, звіт| DATA
+    TEL[[Kafka telemetry]] --> ST[stream<br/>Structured Streaming]
+    ST -->|foreachBatch, upsert| PG
+    API -->|/v1/panel/batch| TEL
 ```
 
 | Компонент | Технологія | Роль |
@@ -111,7 +134,10 @@ flowchart LR
 | `ray-head`, `ray-worker` | Ray 2.59 (той самий образ, що й `api`) | вузли кластера: виконують задачі `start_rental` (перевірка посвідчення й доставка результату приймачу); панель – :8265 |
 | `publisher` | той самий образ, що й `app-a` | ЛР4: читає порції `outbox` (`FOR UPDATE SKIP LOCKED`), публікує в Kafka, позначає після підтвердження брокера |
 | `worker` | той самий образ | ЛР4: обробник `unlock.requested` – звернення до сервісу авто й фіксація результату |
-| `broker`, `broker-init`, `kafka-ui` | Apache Kafka 4.3 (KRaft), kafbat UI | теми `domain-events` (3 частини), `domain-events.dlq`, `notifications`; перегляд – :8085 |
+| `broker`, `broker-init`, `kafka-ui` | Apache Kafka 4.3 (KRaft), kafbat UI | теми `domain-events` (3 частини), `domain-events.dlq`, `notifications` (3), `telemetry` (1); друге ім'я брокера `kafka` – для комплекту DPC; перегляд – :8085 |
+| `gateway-a`, `gateway-b` | той самий образ, uvicorn з `--ws-ping-interval 20` | ЛР5: шлюзи WebSocket за nginx (`location = /v1/ws`, `least_conn`); квиток і Origin, з'єднання користувачів, читання `notifications` власною групою |
+| `dpc-bridge` | той самий образ | ЛР5, спільний проєкт: `rental.started` → `POST /v1/rental-starts` DPC, `rental.finished` → `…/end`; повтори з тим самим `command_id` |
+| `stream` | Spark 4.2 Structured Streaming (PySpark), конектор Kafka | ЛР5 DPC: тема `telemetry` → ковзні вікна → `panel_window`; контрольна точка в томі `data`, інтерфейс – :4041 |
 | `external-sim` | симулятор із комплекту курсу | «сервіс авто» `POST /unlock`: 2–8 с, 10 % відмов, 5 % `503`; результат за ключем пам'ятає на томі |
 | `spark-master`, `spark-worker-1`, `spark-worker-2` | Spark 4.2 standalone (PySpark) | кластер: 2 вузли × 2 ядра; інтерфейс майстра – :8280 |
 | `spark-runner`, `spark-history` | запускач задач комплекту, сервер історії Spark | `spark-submit` задачі `report.py` на запит api (інтерфейс координатора – :4040); журнали задач – :18080 |
@@ -119,8 +145,7 @@ flowchart LR
 | `postgres` | PostgreSQL 17 | спільна база обох частин |
 | `migrate` | `psql` + SQL-файли | застосовує `migrations/NNN_*.sql` по порядку під час запуску |
 
-На схемі – реалізовані компоненти. Потокова задача, etcd і координатори DPC, а також шлюзи WebSocket Web додаються
-у відповідних ЛР.
+На схемі – реалізовані компоненти. etcd і координатори DPC додаються в ЛР6.
 
 **Шлях запиту Web.** Клієнт (cookie сесії, новий `Idempotency-Key` на бронювання, той самий у повторах) → nginx →
 перевірка Origin / Sec-Fetch-Site для змінювальних запитів → сесія з бази → один з
@@ -137,6 +162,24 @@ flowchart LR
 результат фіксується однією транзакцією: позначка `(unlock-handler, id події)`, оренда `held → active`, операція
 `succeeded` + подія `rental.started` + сповіщення `car.unlocked` (або `failed` з причиною + `unlock.rejected`). Лише після
 `COMMIT` зміщення підтверджується брокеру. Клієнт опитує `GET /v1/operations/{op}` з паузою `Retry-After`.
+
+**Шлях сповіщення Web (ЛР5).** Обробник ЛР4 у транзакції результату викликає `notifications.notify`: `UPDATE
+notification_feed … RETURNING last_position` (рядок стрічки користувача під блокуванням – наступна транзакція того
+самого користувача чекає `COMMIT`, тож зафіксовані позиції завжди суцільні 1..N) → рядок `notification` з позицією →
+рядок `outbox` з темою `notifications` і ключем id користувача. Публікатор надсилає його в `notifications`; gateway-a і
+gateway-b читають тему групами `gateway-a` / `gateway-b` (кожен – усі повідомлення) і кладуть сповіщення в обмежену
+чергу кожного з'єднання адресата; окреме завдання з'єднання пише в сокет. Клієнт: квиток → підключення (живі
+накопичуються) → `/head` → історія від останньої застосованої позиції до межі → накопичені без повторів; позиція ≤
+застосованої – повтор, більша за наступну – прогалина, дочитування історії. Вихід пише `session.revoked` у ту саму тему;
+шлюзи закривають з'єднання цієї сесії кодом 1008 (запасний шлях – перевірка сесій раз на 15 с).
+
+**Шлях потоку DPC (ЛР5).** `stream.py`: Kafka `telemetry` → JSON → `event_time` (UTC) → `withWatermark(5 хв)` →
+`dropDuplicatesWithinWatermark(event_id)` → `groupBy(window(15 хв, 1 хв), car_id)`: кількість і точна сума
+`decimal(10,1)` → режим `append` (вікно віддається один раз, коли межа часу подій пройшла його кінець) →
+`foreachBatch`: одна транзакція – облік `(run, batch_id)` у `panel_batch` і `INSERT … ON CONFLICT (run, car_id,
+window_start) DO UPDATE` у `panel_window`. Хід кожного мікропакета (межа, відкинуті рядки) пише слухач
+`StreamingQueryListener` у `stream_progress`. `GET /v1/panel` читає лише ці фіналізовані вікна; `/v1/panel/batch`
+рахує ті самі вікна з усієї теми звичайним Python.
 
 **Шлях звіту DPC (ЛР4).** `POST /v1/reports/main/refresh` → api записує запуск у `report_run` і просить `spark-runner`
 виконати `report.py` → координатор Spark будує план, виконавці читають Parquet, з'єднують історію з довідником зон,
@@ -184,19 +227,25 @@ flowchart LR
   старту змінює тільки DPC. Команду блокування авто після оренди надсилає лише служба DPC (ЛР6 DPC); Web показує водію стан авто.
 - **Спільні ідентифікатори й ключі повтору.** `car_id`, `rental_id`; `rental_id` Web – це `command_id` старту оренди в DPC
   і ключ його ефекту.
-- **Контракт взаємодії.** Web → DPC: `POST /v1/rental-starts` (`command_id`, `car_id`, `driver_id`, `zone`),
-  `Authorization: Bearer`, відповіді `202`/`200`/`409`/`429` – [dpc/openapi.yaml](dpc/openapi.yaml). Web надсилатиме її
-  після розблокування (ЛР4 Web).
+- **Контракт взаємодії (з ЛР5).** Web → DPC: `POST /v1/rental-starts` (`command_id` = `rental_id`, `car_id`,
+  `driver_id`, `zone`; `Idempotency-Key` = `rental_id`) після успішного розблокування і `POST
+  /v1/rental-starts/{rental_id}/end` після завершення оренди, `Authorization: Bearer` – [dpc/openapi.yaml](dpc/openapi.yaml).
+  Надсилає окремий процес Web [dpc_bridge.py](web/server/app/dpc_bridge.py) за подіями `rental.started` і
+  `rental.finished` з теми `domain-events` (група `dpc-bridge`), тобто через ту саму таблицю вихідних подій ЛР4.
+  Web лише читає зафіксований результат DPC: `GET /v1/rentals/{id}` має поле `start_registration` (стан команди старту).
 - **Повтори й недоступність.** Повтор з тим самим `command_id` і тими самими полями повертає поточний стан (`200`) без
-  другого запису, з іншими полями – `409`. На `429` або недоступність DPC Web повторюватиме з тим самим `command_id`
-  (ЛР4 Web, черга вихідних подій).
+  другого запису, з іншими полями – `409`. На `429`, `5xx`, обрив і `409 rental-start-pending` dpc-bridge повторює з
+  тим самим `command_id` з паузою (експонента з випадковістю, не менша за `Retry-After`); зміщення Kafka підтверджує
+  лише після остаточної відповіді. Повторне завершення – `replayed: true`, лічильник не змінюється.
 - **Події Web для DPC.** З ЛР4 Web публікує `rental.started` і `rental.finished` (CloudEvents, ключ – `rental_id`) у
   `domain-events`; рядок історії DPC (`rental_id, zone_id, start, minutes, km, amount_minor`) має ті самі поля й
   одиниці, що й завершена оренда Web (хвилини, цілі копійки). Пакетний звіт ЛР4 DPC рахується на згенерованій
   історії тієї самої структури.
-- **Наскрізний приклад:** бронювання авто у Web → розблокування (довга операція) → `active` у клієнті Web →
-  завершення з сумою в копійках → подія `rental.finished`. Старт оренди в DPC за `command_id = rental_id` поки що
-  відтворюють сценарії з `experiments/`.
+- **Наскрізний сценарій** (розділ `scenario` у [checks.yaml](checks.yaml), перевірка – `check_lab5.py`, «Спільний»):
+  бронювання авто у Web → розблокування (довга операція) → `active` і сповіщення `car.unlocked` наживо → DPC отримує
+  команду старту з `command_id = rental_id` → `done`, `zone_cars.rented + 1` → завершення у Web з сумою в копійках →
+  DPC звільняє авто зони (`rented − 1`), `invariant_ok`. Інваріант зони DPC з ЛР5: `rented` = кількість незавершених
+  ефектів старту ([009_dpc_rental_end.sql](migrations/009_dpc_rental_end.sql)).
 
 У розділі 6 результати зіставлено окремо з пунктами Web і DPC.
 
@@ -205,12 +254,14 @@ flowchart LR
 | Шлях | Призначення |
 |---|---|
 | `compose.yaml`, `.env.example` | запуск усієї системи однією командою |
-| `migrations/` | спільна схема (`001` – Web, `002` – DPC, `003` – ключі ідемпотентності Web, `004` – користувачі з паролями й сесії Web, `005` – рішення приймача й ключі ідемпотентності DPC, `006` – операції, outbox, позначки обробника й сповіщення Web, `007` – запуски звіту DPC) і демодані `900_seed.sql`, `901_seed_auth.sql` |
-| `web/server/app/` | сервер Web; код проєкту – `rentals.py`, `idempotency.py`, `cars.py`, `users.py`, `browser.py`, `operations.py`, `events.py`, `publisher.py`, `worker.py` ([web/README.md](web/README.md)) |
+| `migrations/` | спільна схема (`001` – Web, `002` – DPC, `003` – ключі ідемпотентності Web, `004` – користувачі з паролями й сесії Web, `005` – рішення приймача й ключі ідемпотентності DPC, `006` – операції, outbox, позначки обробника й сповіщення Web, `007` – запуски звіту DPC, `008` – квитки WebSocket, позиції стрічки сповіщень і тема outbox Web, `009` – завершення ефекту старту DPC, `010` – вікна, мікропакети й хід потокової задачі DPC) і демодані `900_seed.sql`, `901_seed_auth.sql` |
+| `web/server/app/` | сервер Web; код проєкту – `rentals.py`, `idempotency.py`, `cars.py`, `users.py`, `browser.py`, `operations.py`, `events.py`, `publisher.py`, `worker.py`, `notifications.py`, `gateway.py`, `dpc_bridge.py` ([web/README.md](web/README.md)) |
 | `web/tools/external-sim/` | симулятор зовнішньої системи з комплекту курсу (налаштовується змінними `SIM_*` у `compose.yaml`) |
-| `web/openapi.yaml`, `web/client/` | контракт і клієнт Web |
-| `dpc/api/app/` | сервіс DPC; код проєкту – `rental_starts.py`, `ray_tasks.py`, `effects.py`, `compute.py`, `integral.py`, `reports.py` ([dpc/README.md](dpc/README.md)) |
+| `web/openapi.yaml`, `web/client/` | контракт і клієнт Web (`notifications.js` – стрічка сповіщень, ЛР5) |
+| `dpc/api/app/` | сервіс DPC; код проєкту – `rental_starts.py`, `ray_tasks.py`, `effects.py`, `compute.py`, `integral.py`, `reports.py`, `panel.py` ([dpc/README.md](dpc/README.md)) |
 | `dpc/spark/jobs/report.py` | задача Spark пакетного звіту (варіанти з'єднання й усунення перекосу) |
+| `dpc/spark/jobs/stream.py` | потокова задача ЛР5: `telemetry` → ковзні вікна → `panel_window` |
+| `dpc/tools/generator/telemetry_c08.py` | генератор подій `telemetry` і сценаріїв `normal`, `late`, `duplicates`, `boundary` |
 | `dpc/tools/generator/spec.c08.json`, `columns.c08.py` | опис історії оренд і довідника зон для генератора комплекту |
 | `dpc/openapi.yaml`, `dpc/client/` | контракт і клієнт DPC |
 | `experiments/` | сценарії перевірки й дослідів |
@@ -228,7 +279,7 @@ flowchart LR
 | Docker | Docker Engine 24+ або Docker Desktop 4.x (Windows – бекенд WSL 2), Compose v2.20+ (`docker compose`) |
 | Пам'ять і ядра для Docker | від 8 ГБ і 4 ядер (дослід прискорення ЛР2 DPC – 4 процеси; вузли Ray ЛР3 – ~1,5 ГБ; Kafka ~1 ГБ; Spark ЛР4: майстер, 2 вузли по 2 ГБ, координатор задачі) |
 | Диск | ~1 ГБ для образів даних; великий набір ЛР4 (10^7 рядків) – ще ~200 МБ у томі `data` |
-| Вільні порти | 8080 (nginx), 8001, 8002 (app-a, app-b), 8000 (api), 8265 (панель Ray), 5432 (PostgreSQL), 8081, 8082, 8083 (клієнти й сторонній сайт О3.3), 9094 (Kafka), 8085 (Kafka UI), 8090 (симулятор), 8280, 4040, 18080 (Spark) |
+| Вільні порти | 8080 (nginx), 8001, 8002 (app-a, app-b), 8091, 8092 (шлюзи WebSocket), 4041 (потокова задача), 8000 (api), 8265 (панель Ray), 5432 (PostgreSQL), 8081, 8082, 8083 (клієнти й сторонній сайт О3.3), 9094 (Kafka), 8085 (Kafka UI), 8090 (симулятор), 8280, 4040, 18080 (Spark) |
 | Сценарії й клієнти | [uv](https://docs.astral.sh/uv/) (сам завантажує потрібний Python); Node.js 20+ – лише для сценарію повторів клієнта О2.4 (без нього – SKIP) |
 
 Усі команди виконуються з кореня репозиторію.
@@ -240,8 +291,12 @@ docker compose up -d                # postgres, migrate, app-a, app-b, nginx, br
 docker compose ps
 curl -i http://localhost:8080/health
 curl -i http://localhost:8000/health
-uv run experiments/check_lab4.py    # сценарії перевірки всіх виконаних пунктів (ЛР1–ЛР4)
+uv run experiments/check_lab5.py    # сценарії перевірки всіх виконаних пунктів (ЛР1–ЛР5)
 docker compose run --rm datagen-big # великий набір ЛР4 DPC для дослідів О4.4, О4.5 (10^7 рядків, ~15 с)
+# ЛР5 DPC: базовий набір у тему telemetry (сервіс stream уже читає її, панель – GET /v1/panel)
+uv run dpc/tools/generator/telemetry_c08.py --scenario normal --out data/telemetry/normal.jsonl
+uv run dpc/tools/jsonl_to_kafka.py data/telemetry/normal.jsonl telemetry --key car_id --bootstrap localhost:9094 --pace-ms 5
+uv run experiments/dpc_stream.py all  # досліди ЛР5 DPC (окремі запуски задачі з власними темами, ~12 хв)
 ```
 
 **Міграції.** SQL-файли `migrations/NNN_*.sql` застосовує сервіс `migrate` під час `docker compose up`, по черзі й кожен
@@ -269,6 +324,10 @@ docker compose run --rm datagen-big # великий набір ЛР4 DPC для
 | `SIM_DELAY_MS`, `SIM_REJECT_SHARE`, `SIM_ERROR_SHARE`, `SIM_SEED` | `2000-8000`, 0.1, 0.05, порожньо | симулятор «сервіс авто» (Web ЛР4): затримка, частка відмов «посвідчення не підтверджено», частка `503`, відтворюваність |
 | `EXTERNAL_TIMEOUT_S`, `OPERATION_RETRY_AFTER_S` | 12, 2 | тайм-аут звернення обробника до симулятора, с; `Retry-After` операції, с (Web ЛР4) |
 | `BIG_ROWS` | 10000000 | рядків великого набору `datagen-big` (DPC О4.1) |
+| `WS_TICKET_TTL_S`, `HEARTBEAT_S` | 30, 20 | строк дії квитка WebSocket, с; період ping шлюзу і час очікування pong, с (Web ЛР5) |
+| `GATEWAY_A_PORT`, `GATEWAY_B_PORT` | 8091, 8092 | прямі порти шлюзів (дослід двох шлюзів) |
+| `TELEMETRY_TOPIC`, `STREAM_RUN`, `WATERMARK_MINUTES`, `WINDOW_MINUTES`, `SLIDE_MINUTES`, `DEDUP` | `telemetry`, `main`, 5, 15, 1, `on` | потокова задача DPC ЛР5: тема, ім'я запуску (ключ у `panel_window`), допустиме запізнення, вікно й крок, усунення дублів |
+| `MAX_OFFSETS_PER_TRIGGER`, `TRIGGER_S` | 500, 2 | подій на мікропакет і період тригера потокової задачі |
 
 **Клієнти** (поза Compose, кожен в окремому терміналі). Генераторів даних ЛР1 не потребує: демодані входять у міграцію
 `900_seed.sql` і збігаються з прикладами `openapi.yaml`.
@@ -366,7 +425,25 @@ unlock-in-progress`). `failed` лишає оренду `held` до кінця с
 
 | Пункт | Де реалізовано | Перевірка та свідчення |
 |---|---|---|
-| | | |
+| О5.1 Ядро. Авторизоване підключення | [notifications.py](web/server/app/notifications.py) `POST /v1/ws-tickets`, [gateway.py](web/server/app/gateway.py) `_accept_ticket`, [008_web_notifications.sql](migrations/008_web_notifications.sql) (`ws_ticket`); вихід – [users.py](web/server/app/users.py) `logout` | квиток – 32 випадкові байти, у базі лише sha256, строк 30 с, прив'язка до сесії. Шлюз до `accept()` перевіряє Origin (лише `CLIENT_ORIGIN`) і атомарно позначає квиток використаним (`UPDATE … WHERE used_at IS NULL AND expires_at > now()` і сесія чинна); користувача бере з квитка. `check_lab5.py`: повторний, прострочений (31 с), без квитка й з чужим Origin – відмова; driver1 не отримує сповіщень driver2; вихід закриває з'єднання цієї сесії кодом 1008 за 0.2 с, інша сесія того самого водія лишається відкритою |
+| О5.2 Ядро. Доставка через два шлюзи | `gateway-a`, `gateway-b` у `compose.yaml`; `gateway.on_message`; `notifications.notify` (позиція, сповіщення, outbox у транзакції обробника); `outbox.topic` | кожен шлюз читає всю тему `notifications` своєю групою й надсилає лише з'єднанням адресата. Дослід «Два шлюзи» (розд. 7): два клієнти одного водія на gateway-a і gateway-b отримали кожне справжнє `car.unlocked` обробника наживо; той самий запис Kafka, надісланий удруге, обидва шлюзи доставили, а клієнти не застосували (`duplicates = 1`) |
+| О5.3 Стрічка сповіщень і відновлення | `GET /v1/me/notifications?after=`, `GET /v1/me/notifications/head`; `notification_feed` (позиції); клієнт [notifications.js](web/client/notifications.js), сценарний клієнт [ws_feed.py](experiments/ws_feed.py) | позиції 1..N без пропусків (видає рядок стрічки під блокуванням, тому пізніше зафіксований запис не може отримати меншу позицію). `check_lab5.py`: сповіщення, створене між підпискою й читанням межі, застосовано рівно один раз; gateway-a зупинено (`SIGTERM`), 3 сповіщення створено без шлюзу – після повторного підключення клієнт дочитав саме їх з історії, далі живі знову надходять |
+| О5.4 Клієнт сповіщень | [web/client/notifications.js](web/client/notifications.js), блок «Сповіщення наживо» в [index.html](web/client/index.html) | після входу – квиток і підключення, таблиця сповіщень з позначкою «наживо» / «історія», кнопка «Розірвати з'єднання»; повторне підключення з паузою, що зростає; 1008 – без повторів. Знімок після зупинки обох шлюзів і відновлення – [results/web-client-lr5.png](results/web-client-lr5.png) |
+| Д5.5 Контроль з'єднання | uvicorn `--ws-ping-interval 20 --ws-ping-timeout 20`; [nginx.conf](web/configs/nginx/nginx.conf) `location = /v1/ws` | ping кожні 20 с < `proxy_read_timeout 60s`; `check_lab5.py`: сирий TCP-клієнт без відповіді на ping закрито шлюзом за 40.6 с (ping 20 с + очікування pong 20 с) |
+
+**Сесія й з'єднання.** Кожне з'єднання шлюзу пам'ятає користувача й sha256 сесії, з якої виданий квиток. Видалення
+сесії (вихід) і сигнал `session.revoked` у тему `notifications` фіксуються однією транзакцією; кожен шлюз закриває
+з'єднання цієї сесії кодом 1008. Запасний шлях – раз на 15 с шлюз перевіряє в базі, чи сесії його з'єднань ще чинні
+(так само закриваються з'єднання сесії, строк якої минув). Спільна сесія в базі не дає доступу до сокета іншого
+шлюзу: доставку дає лише тема.
+
+**Налаштування nginx (Д5.5).** `location = /v1/ws` (точний збіг, щоб `POST /v1/ws-tickets` ішов до app-a/app-b),
+`proxy_http_version 1.1`, `proxy_set_header Upgrade $http_upgrade`, `Connection $connection_upgrade` (`map`: upgrade або
+close), `proxy_read_timeout 60s`, `proxy_send_timeout 60s`, `upstream gateways { least_conn; … }`. Ping шлюзу кожні 20 с
+не дає тиші понад 60 с, тож проксі не розриває простоюче з'єднання.
+
+**Запис у сокет – не доказ отримання.** Повідомлення в черзі з'єднання губиться, якщо шлюз зупиняється; тому
+гарантію «нічого не пропущено» дає стрічка з позиціями, а не доставка наживо.
 
 ### Web · ЛР6. Зміна системи та поступове оновлення
 
@@ -447,7 +524,30 @@ unlock-in-progress`). `failed` лишає оренду `held` до кінця с
 
 | Пункт | Де реалізовано | Перевірка та свідчення |
 |---|---|---|
-| | | |
+| О5.1 Сценарії джерела та дублікати | [telemetry_c08.py](dpc/tools/generator/telemetry_c08.py) (`normal`, `late`, `duplicates`, `boundary`), `dropDuplicatesWithinWatermark(event_id)` у [stream.py](dpc/spark/jobs/stream.py) | поля події – розд. 2; стабільний id `t-<авто>-<номер виміру>`, час події `event_time`. Горизонт усунення дублів = допустиме запізнення 5 хв (стан дублів не росте безмежно). Дослід «Дублі» (розд. 7): 101 копія, з усуненням – 2 680 вікон тотожні `normal`; без усунення – 1 171 вікно відрізняється, враховано 2 501 подію замість 2 400 |
+| О5.2 Ядро. Агрегування за часом події | `stream.build`: `withWatermark("event_time", "5 minutes")`, `window(event_time, "15 minutes", "1 minute")`, `groupBy(window, car_id)`, режим `append`; [panel.py](dpc/api/app/panel.py) `GET /v1/panel` | лише фіналізовані вікна (кінець ≤ межі часу подій). Останнє перевірюване вікно [08:00, 08:15) фіналізує службова подія `tick-end` з часом 08:30: межа = 08:30 − 5 хв = 08:25 ≥ 08:15. `check_lab5.py`: 20 авто × 134 вікна, один рядок на ключ, кожне вікно ≤ межі |
+| О5.3 Вплив допустимого запізнення | `experiments/dpc_stream.py late` | дослід «Запізнення» (розд. 7): та сама послідовність `late` (245 затриманих подій на 1–8 хв), одна партиція. 2 хв: відкинуто 1 605 з 36 000 внесків (4.46 %), 1 199 вікон відрізняються від пакетного розрахунку, результат через 3.0 с після кінця вікна в потоці. 6 хв: відкинуто 0, результат через 5.1 с |
+| О5.4 Ядро. Відновлення без повторного результату | контрольна точка `/data/checkpoints/stream-<run>`; приймач `write_batch`: облік `(run, batch_id)` у `panel_batch` + `ON CONFLICT (run, car_id, window_start) DO UPDATE` в одній транзакції; `fault("stream_after_sink_before_commit")` | дослід «Відновлення» (розд. 7): `kill -9` драйвера після 8 мікропакетів, потім загибель після `COMMIT` приймача до позначки мікропакета; два перезапуски з тієї самої контрольної точки, мікропакет 8 доставлено двічі – вдруге пропущено. Результат = запуск без відмови (2 680 вікон, 0 розбіжностей), дублів вікон 0 |
+| О5.5 Ядро. Порівняння з пакетним розрахунком | `GET /v1/panel/batch` – `panel.aggregate` (звичайний Python, уся тема запуску) | ті самі правила: дублі за `event_id`, вікна [початок, кінець), крок від початку епохи, точна сума `decimal` і те саме округлення середнього. `check_lab5.py` і дослід «Межі вікон» (розд. 7): `normal` – 2 680 = 2 680 вікон, `boundary` – 2 682 = 2 682, значення тотожні |
+| Д5.1 Другий профіль вікна | `WINDOW_MINUTES=5 SLIDE_MINUTES=5` (вікно без перекриття) | дослід «Другий профіль»: 480 вікон по 5 подій, потік = пакетний розрахунок |
+
+**Межа вікна.** Подія точно на межі належить наступному вікну: у сценарії `boundary` подія 06:15:00.000 потрапила у
+вікно [06:15, 06:30), а подія 06:14:59.999 – у [06:00, 06:15) (обидва вікна мають 16 замість 15 подій).
+
+**Чому подія поблизу межі ще може бути врахована.** Межа часу подій = найбільший побачений час − запізнення, і Spark
+оновлює її лише наприкінці мікропакета; подія, що надійшла в тому самому мікропакеті, що й новіші, ще порівнюється зі
+старою межею. Крім того, у ковзному вікні подія належить 15 вікнам; відкидаються лише ті з них, що вже закриті (кінець
+≤ межі), а пізніші вікна її приймають. Тому з запізненням 6 хв навіть події, затримані на 6–8 хв (оцінка за порядком
+доставки – 62), не втратили жодного внеску.
+
+**Пастка оптимізатора.** Фільтр службової події (`car_id != 'tick'`) Spark переносить нижче за `withWatermark`, і тоді
+`tick` не просуває межу: без усунення дублів межа зупинилась на 07:54:19, і останні вікна не фіналізувались. Тому
+`tick` проходить агрегування, а його вікна відкидає приймач.
+
+**Повторна доставка мікропакета.** Spark записує позначку завершення мікропакета в контрольну точку лише після повернення
+`foreachBatch`. Загибель між `COMMIT` приймача й позначкою дає після відновлення той самий `batch_id` з тими самими
+даними. Приймач у транзакції пише `(run, batch_id)` у `panel_batch`; конфлікт → `deliveries + 1`, рядки вікон не
+пишуться. Навіть без цього обліку повтор не створив би другого рядка: запис вікна – upsert за `(run, car_id, window_start)`.
 
 ### DPC · ЛР6. Координація виконавців
 
@@ -457,24 +557,30 @@ unlock-in-progress`). `failed` лишає оренду `held` до кінця с
 
 ## 7. Досліди
 
-Перевірки всіх виконаних пунктів обох частин – одна команда з кореня: `uv run experiments/check_lab4.py`
-(158 перевірок: ЛР1–ЛР4; вмикає й керовані відмови Web О2.3, О4.4 і DPC О3.4, `--no-faults` їх пропускає,
-`--only-lab4` – лише ЛР4). Вивід останнього запуску – [results/check-lab4-output.txt](results/check-lab4-output.txt)
-(158 PASS), ЛР3 – [results/check-lab3-output.txt](results/check-lab3-output.txt).
+Перевірки всіх виконаних пунктів обох частин – одна команда з кореня: `uv run experiments/check_lab5.py`
+(спершу `check_lab4.py` – ЛР1–ЛР4, 158 перевірок, далі 37 перевірок ЛР5 і наскрізного сценарію; `--only-lab5` – лише
+ЛР5, `--no-faults` пропускає керовані відмови). Вивід ЛР5 – [results/check-lab5-output.txt](results/check-lab5-output.txt)
+(37 PASS); повторна перевірка ЛР1–ЛР4 після змін ЛР5 – [results/check-lab1-4-regression-lr5.txt](results/check-lab1-4-regression-lr5.txt)
+(139 PASS; задачі Ray О3.x і звіт Spark О4.x на стенді ЛР5 не запускались, їхні файли не змінювались); ЛР4 –
+[results/check-lab4-output.txt](results/check-lab4-output.txt) (158 PASS), ЛР3 – [results/check-lab3-output.txt](results/check-lab3-output.txt).
 Для засобу check предметні маршрути позначено `x-course` в [web/openapi.yaml](web/openapi.yaml) (`main`, `object`,
 `update`, `cancel`, `staff-action`) і [dpc/openapi.yaml](dpc/openapi.yaml) (`receiver`, `request-state`, `resource-state`), налаштування – [checks.yaml](checks.yaml).
 Порівняльні режими: без синхронізації ресурсу зони – `RESOURCE_MODE=unprotected` з `EXECUTION=local`, лише на
 тестовій зоні `test-unprotected`; спільна сума без синхронізації – параметр запиту `"mode": "none"` (лише результат розрахунку, без
 зміни бази).
 
-Спільні умови: ЛР1 – коміт `1ba1ff4`, ЛР2 – коміт `01b528f`, ЛР3 – коміт `0013717`, ЛР4 – коміт цього README; Linux, 4 vCPU (Intel Xeon 2.1 ГГц, 4 ядра по 1 потоку),
+Спільні умови: ЛР1 – коміт `1ba1ff4`, ЛР2 – коміт `01b528f`, ЛР3 – коміт `0013717`, ЛР4 – коміт `61e48c8`, ЛР5 – коміт цього README; Linux, 4 vCPU (Intel Xeon 2.1 ГГц, 4 ядра по 1 потоку),
 15 ГБ RAM; PostgreSQL 17 (ЛР1 – 17.11 у Docker, ЛР2–ЛР4 – 16 поза Docker), сервіси – той самий код під uvicorn
 (Python 3.14, процеси пулу – `forkserver`), два екземпляри Web за nginx; `QUEUE_CAPACITY=50`, `WORKERS=4`,
 повільний виклик 300–900 мс. ЛР3: Ray 2.59 на тій самій машині – вузол head (1 CPU) і вузол worker (2 CPU),
 задача займає 0.25 CPU, `IN_FLIGHT_LIMIT=8`, `RAY_MAX_RETRIES=3`. ЛР4: Kafka 4.3.1 (KRaft, один вузол), симулятор
 «сервіс авто» з налаштуваннями `compose.yaml` (2–8 с, 10 % відмов, 5 % `503`); Spark 4.2.0 standalone на тій самій
 машині – майстер і 2 вузли по 2 ядра й 2 ГБ, виконавці по 1 ГБ, `spark.sql.shuffle.partitions=16`; процеси сервісів
-запускались поза Docker, перезапуск після `fault.hit` – цикл оболонки замість `restart: unless-stopped`.
+запускались поза Docker, перезапуск після `fault.hit` – цикл оболонки замість `restart: unless-stopped`. ЛР5: PostgreSQL 16,
+Kafka 4.3.1, nginx 1.24 і шлюзи uvicorn поза Docker; потокова задача – `spark-submit --master local[2]` (Spark 4.2.0,
+конектор `spark-sql-kafka-0-10_2.13:4.2.0`), у досліді `maxOffsetsPerTrigger=50`, тригер 1 с, події надсилає сценарій
+по одній з паузою 20–25 мс; зупинка шлюзу – `SIGTERM` процесу, `kill -9` драйвера – `SIGKILL` JVM `spark-submit`;
+`EXECUTION=local` для api.
 
 | Дослід | Режим і команда | Дані | Що видно / посилання на результат |
 |---|---|---|---|
@@ -495,6 +601,13 @@ unlock-in-progress`). `failed` лишає оренду `held` до кінця с
 | Клієнт довгої операції (Web О4.5) | `node experiments/web_client_poll.mjs` | підставлений виклик: `pending` (`Retry-After: 3`), `running` (2), `running` без заголовка, `succeeded` | паузи 3, 2 і 1.5 с, після кінцевого стану запитів немає; `failed` повертає причину; вичерпаний бюджет – «ще виконується» |
 | Перекіс у звіті (DPC О4.4, Д4.1, Д4.2) | `docker compose run --rm datagen-big`, потім `uv run experiments/dpc_report_skew.py --repeats 3` | 10^7 рядків, `airport` – 42 %; 4 варіанти по 3 запуски почергово, 16 частин | з'єднання з перетасуванням: найдовша задача 7.9 с / медіана 1.4 с; AQE – 2.8 с, соління – 4.0 с, розсилання – без перетасування. Усі 12 звітів = еталон. [results/dpc-o4.4-skew.json](results/dpc-o4.4-skew.json) |
 | Втрата виконавця (DPC О4.5) | `uv run experiments/dpc_executor_loss.py` (типово `docker compose kill spark-worker-2`) | 10^7 рядків, `broadcast off` | виконавець 1 завершено на 21 с (`exit 137`), стадії 2 і 4 повторено (спроба 1), задача `done` за 31.1 с, звіт = еталон. [results/dpc-o4.5-executor-loss.json](results/dpc-o4.5-executor-loss.json) |
+| Два шлюзи (Web О5.2) | `uv run experiments/web_ws_delivery.py --rounds 3` | водій `u-driver-2`, дві сесії: клієнт A напряму до gateway-a (:8091), B – до gateway-b (:8092); бронювання й розблокування вільного авто в кожному раунді | обидва клієнти отримали кожне сповіщення обробника наживо з тією самою позицією; повторно надісланий запис Kafka обидва шлюзи доставили, клієнти не застосували. [results/web-o5.2-two-gateways.json](results/web-o5.2-two-gateways.json) |
+| Вихід, стрічка, зупинка шлюзу, ping (Web О5.1, О5.3, Д5.5) | `uv run experiments/check_lab5.py --only-lab5` (зупинка шлюзу – `docker compose kill gateway-a`) | водії демоданих; тестові сповіщення `test.ping` тим самим шляхом, що й у обробнику (позиція, сповіщення, outbox в одній транзакції) | 1008 через 0.2 с після виходу; сповіщення між підпискою й межею – один раз; 3 сповіщення без шлюзу дочитано з історії; клієнт без pong закрито за 40.6 с. [results/check-lab5-output.txt](results/check-lab5-output.txt) |
+| Дублі (DPC О5.1) | `uv run experiments/dpc_stream.py dedup` | `normal` і `duplicates` (101 копія через 0–2 хв), seed 8; три запуски: `normal`, `dup`, `dup-off` (`DEDUP=off`) | з усуненням – 2 680 вікон тотожні `normal`; без – 1 171 вікно інше, 2 501 подія замість 2 400. [results/dpc-o5.1-duplicates.json](results/dpc-o5.1-duplicates.json) |
+| Запізнення (DPC О5.3) | `uv run experiments/dpc_stream.py late` | `late` (245 подій затримано на 1–8 хв), одна партиція, пауза 25 мс, запізнення 2 і 6 хв | очікування: 2 хв – більше відкинутих, але раніше. 2 хв: відкинуто 4.46 % внесків (1 605 з 36 000), Spark – 107 рядків, медіана затримки від кінця вікна в потоці 3.0 с; 6 хв: 0 відкинутих, 5.1 с. [results/dpc-o5.3-late.json](results/dpc-o5.3-late.json) |
+| Відновлення (DPC О5.4) | `uv run experiments/dpc_stream.py recovery` | `normal`, еталонний запуск `rec-ref` без відмови й `rec` з відмовами | `kill -9` після 8 мікропакетів, прапорець `stream_after_sink_before_commit`, два перезапуски з тієї самої контрольної точки; мікропакет 8 доставлено двічі, вдруге пропущено; результат = еталон і пакетний розрахунок, дублів 0. [results/dpc-o5.4-recovery.json](results/dpc-o5.4-recovery.json) |
+| Межі вікон і пакетне порівняння (DPC О5.2, О5.5) | `uv run experiments/dpc_stream.py compare` | `boundary`: +18 подій на межах 15 хв і за 1 мс до них | подія 06:15:00.000 – у [06:15, 06:30), 06:14:59.999 – у [06:00, 06:15); потік = пакетний розрахунок (2 682 вікна); межа 08:25. [results/dpc-o5.5-compare.json](results/dpc-o5.5-compare.json) |
+| Другий профіль (DPC Д5.1) | `uv run experiments/dpc_stream.py profile` | `normal`, вікно 5 хв без перекриття | 480 вікон по 5 подій, потік = пакетний розрахунок. [results/dpc-d5.1-profile.json](results/dpc-d5.1-profile.json) |
 | Точність (DPC О2.2, Д2.1, Д2.4) | `uv run experiments/dpc_accuracy.py` | n = 16…256 трьома методами; n = 10^7 і 2·10^7 трьома способами сумування | порядок 2 / 2 / 4, похибки в межах; сумування – таблиця нижче. [results/dpc-o2.2-accuracy.json](results/dpc-o2.2-accuracy.json) |
 
 **Заповнена черга**
@@ -705,12 +818,28 @@ unlock-in-progress`). `failed` лишає оренду `held` до кінця с
 > ~14 с на 10^7 (кешується до зміни файлів). Втрату виконавця перевірено одним запуском; загибель координатора задачі
 > (spark-runner) не відтворювалась – тоді запуск отримає `failed`, а опубліковано лишиться попередній звіт.
 
+> Сповіщення Web (ЛР5): доставку двом шлюзам перевірено на одній машині з одним брокером Kafka; зупинку шлюзу – для
+> одного шлюзу й для обох разом (знімок клієнта). Гарантія «нічого не пропущено» – лише через стрічку: повідомлення в
+> черзі з'єднання губиться під час зупинки шлюзу, а клієнт дочитує його з історії. Повільного клієнта (Д5.6) не
+> досліджено: черга з'єднання обмежена (`WS_BUFFER = 256`, переповнення – 1013), але межу не вимірювали. Квиток і
+> сесія – у спільній базі; сигнал виходу йде через outbox і публікатор, тож закриття з'єднань запізнюється на час
+> публікації (0.2 с у досліді), а якщо тема недоступна – до 15 с (перевірка сесій шлюзом).
+
+> Потік DPC (ЛР5): задача працювала в режимі `local[2]`, а не на кластері, на наборі 2 400 подій; дублі усуваються лише
+> в межах горизонту 5 хв (копія, що прийде пізніше, буде врахована). Запізнілі події, відкинуті межею, не потрапляють
+> у панель ніколи – їх видно лише як різницю з `/v1/panel/batch`. Пакетний розрахунок читає всю тему в пам'ять `api`
+> (для навчального обсягу). Відновлення перевірено одним запуском із двома відмовами драйвера; загибель виконавця
+> всередині мікропакета не відтворювалась окремо (Spark повторює задачі так само, як у О4.5).
+
 | Керована відмова | Місце | Як увімкнути | Запис журналу | Відновлення |
 |---|---|---|---|---|
 | `after_commit_before_response` (Web О2.3) | `idempotency.run`, одразу після `COMMIT` транзакції бронювання | `docker compose exec -T app-a touch /faults/after_commit_before_response` (так робить `web_lost_response.py`) | `{"event": "fault.hit", "place": "after_commit_before_response", "instance": "app-a"}` | Docker перезапускає процес; прапорець забрано, оренду лишає бронюванням або скасовує сценарій |
 | `publisher_before_send` (Web О4.4) | `publisher.publish_batch`: порцію `outbox` взято під блокування, нічого не надіслано | `docker compose exec -T publisher touch /faults/publisher_before_send` (так робить `web_unlock_faults.py`) | `{"event": "fault.hit", "place": "publisher_before_send", "instance": "publisher"}` | Docker перезапускає публікатор; транзакцію відкочено, рядки надсилаються знову з тими самими id |
 | `after_external_before_commit` (Web О4.4) | `worker.process_unlock`: після остаточної відповіді симулятора, до транзакції результату | `docker compose exec -T worker touch /faults/after_external_before_commit` | `{"event": "fault.hit", "place": "after_external_before_commit", "instance": "worker"}` | Docker перезапускає обробник; зміщення не підтверджено – подія надходить знову, симулятор повертає збережений результат за ключем |
 | втрата виконавця Spark (DPC О4.5) | будь-яка стадія задачі звіту | `docker compose kill spark-worker-2` (так робить `dpc_executor_loss.py`); повернути – `docker compose start spark-worker-2` | у журналі координатора: `Lost executor … exited with code 137`, `Resubmitting … stage` | Spark повторює задачі й стадії втраченого виконавця на інших |
+| `stream_after_sink_before_commit` (DPC О5.4) | `stream.write_batch`: транзакцію приймача зафіксовано, мікропакет ще не позначено в контрольній точці | `docker compose run --rm --entrypoint touch stream /faults/stream_after_sink_before_commit` (так робить `dpc_stream.py recovery`) | `fault.hit stream_after_sink_before_commit` у журналі драйвера | перезапуск із тієї самої контрольної точки: той самий `batch_id` надходить удруге, `panel_batch.deliveries = 2`, рядки не пишуться |
+| `kill -9` драйвера потоку (DPC О5.4) | будь-який мікропакет | `docker compose kill stream` (у досліді – `docker kill stream-rec`); повернути – `docker compose up -d stream` | у журналі немає завершення; `panel_run.restarts + 1` після старту | Spark дочитує зміщення з контрольної точки й повторює незавершений мікропакет |
+| зупинка шлюзу (Web О5.3) | gateway-a під час доставки | `docker compose kill gateway-a`; повернути – `docker compose up -d gateway-a` | `ws.closed` не записується; клієнт бачить розрив | клієнт підключається знову (через nginx – до живого шлюзу) і дочитує пропущене з `GET /v1/me/notifications?after=` |
 | `after_effect_before_ack` (DPC О3.4) | `ray_tasks.start_rental`, після відповіді приймача й до повернення результату задачі | `docker compose exec -T api touch /faults/after_effect_before_ack` (так робить `dpc_ray_fault.py`) | `{"event": "fault.hit", "place": "after_effect_before_ack", "instance": "ray-head"}` у журналі вузла Ray | Ray повторює задачу в новому процесі (`max_retries=3`); приймач повертає збережене рішення |
 
 ## 9. Внесок учасників
@@ -719,8 +848,8 @@ unlock-in-progress`). `failed` лишає оренду `held` до кінця с
 
 | Учасник | Реалізовані пункти й виконані досліди |
 |---|---|
-| Володимир Нагорнюк | ЛР1: Web О1.2, О1.3, О1.4 – схема БД, контракт, транзакція бронювання; DPC О1.2, О1.3 – обмежена черга, пул обробників; дослід «Заповнена черга». ЛР2: Web О2.2, О2.3, Д2.4 – ключі ідемпотентності, втрачена відповідь, If-Match; DPC О2.1, О2.3, Д2.1 – паралельне інтегрування, прискорення, Сімпсон; досліди «Втрачена відповідь», «Прискорення». ЛР3: Web О3.1, Д3.3 – сесії, паролі, обмеження спроб входу; DPC О3.1, О3.3 – задачі Ray, приймач ефекту; дослід «Останні авто зони в режимі Ray». ЛР4: Web О4.1, О4.2, Д4.1 – асинхронна операція, outbox і публікатор, CloudEvents; DPC О4.2, О4.4, Д4.1 – задача Spark, план і перекіс, соління; дослід «Перекіс у звіті» |
-| Владислав Даценко | ЛР1: Web О1.1, О1.6, О1.7 – модель області, nginx і журнал, вебклієнт; DPC О1.1, О1.4 – приймання команд, захист ресурсу зони; дослід «Останні авто зони». ЛР2: Web О2.1, О2.4, Д2.5 – гонка через два екземпляри, повтори в клієнті, повторне скасування; DPC О2.2, О2.4, Д2.4 – точність, спільна сума, способи сумування; досліди «Двоє на одне авто через обидва екземпляри», «Спільна сума», «Точність». ЛР3: Web О3.2, О3.3, О3.4 – доступ до об'єктів, функція персоналу, CORS і Origin, клієнт; DPC О3.2, О3.4, Д3.3 – межа задач, відмова виконавця, ключ ідемпотентності; досліди «Межа задач Ray», «Відмова виконавця Ray». ЛР4: Web О4.3, О4.4, О4.5 – обробник і симулятор, відновлення після відмов, клієнт; DPC О4.1, О4.3, О4.5, Д4.2, Д4.3 – дані Parquet, еталон, втрата виконавця, розсилання довідника, атомарна публікація; досліди «Відмови довгої операції», «Втрата виконавця» |
+| Володимир Нагорнюк | ЛР1: Web О1.2, О1.3, О1.4 – схема БД, контракт, транзакція бронювання; DPC О1.2, О1.3 – обмежена черга, пул обробників; дослід «Заповнена черга». ЛР2: Web О2.2, О2.3, Д2.4 – ключі ідемпотентності, втрачена відповідь, If-Match; DPC О2.1, О2.3, Д2.1 – паралельне інтегрування, прискорення, Сімпсон; досліди «Втрачена відповідь», «Прискорення». ЛР3: Web О3.1, Д3.3 – сесії, паролі, обмеження спроб входу; DPC О3.1, О3.3 – задачі Ray, приймач ефекту; дослід «Останні авто зони в режимі Ray». ЛР4: Web О4.1, О4.2, Д4.1 – асинхронна операція, outbox і публікатор, CloudEvents; DPC О4.2, О4.4, Д4.1 – задача Spark, план і перекіс, соління; дослід «Перекіс у звіті». ЛР5: Web О5.1, О5.2 – квитки, шлюзи, сигнал виходу; DPC О5.2, О5.5, Д5.1 – потокова задача, панель, пакетний розрахунок, другий профіль; спільний сценарій Web → DPC; досліди «Два шлюзи», «Межі вікон і пакетне порівняння» |
+| Владислав Даценко | ЛР1: Web О1.1, О1.6, О1.7 – модель області, nginx і журнал, вебклієнт; DPC О1.1, О1.4 – приймання команд, захист ресурсу зони; дослід «Останні авто зони». ЛР2: Web О2.1, О2.4, Д2.5 – гонка через два екземпляри, повтори в клієнті, повторне скасування; DPC О2.2, О2.4, Д2.4 – точність, спільна сума, способи сумування; досліди «Двоє на одне авто через обидва екземпляри», «Спільна сума», «Точність». ЛР3: Web О3.2, О3.3, О3.4 – доступ до об'єктів, функція персоналу, CORS і Origin, клієнт; DPC О3.2, О3.4, Д3.3 – межа задач, відмова виконавця, ключ ідемпотентності; досліди «Межа задач Ray», «Відмова виконавця Ray». ЛР4: Web О4.3, О4.4, О4.5 – обробник і симулятор, відновлення після відмов, клієнт; DPC О4.1, О4.3, О4.5, Д4.2, Д4.3 – дані Parquet, еталон, втрата виконавця, розсилання довідника, атомарна публікація; досліди «Відмови довгої операції», «Втрата виконавця». ЛР5: Web О5.3, О5.4, Д5.5 – стрічка й відновлення, клієнт, контрольні сигнали; DPC О5.1, О5.3, О5.4 – генератор і дублі, запізнення, відновлення з контрольної точки; досліди «Дублі», «Запізнення», «Відновлення» |
 
 ### Використані бібліотеки
 
@@ -739,4 +868,7 @@ unlock-in-progress`). `failed` лишає оренду `held` до кінця с
 | Apache Kafka 4.3, aiokafka | брокер подій; виробник з `acks=all` і споживач із ручним підтвердженням зміщення (тонкі обгортки каркаса `broker.py`). Outbox, позначки обробника й повтори – код проєкту | `web/server/app/publisher.py`, `worker.py` |
 | симулятор зовнішньої системи з комплекту курсу | «сервіс авто» з картки, налаштований змінними `SIM_*` | `web/tools/external-sim/` |
 | Apache Spark 4.2 (PySpark), запускач задач і генератор історії з комплекту курсу | пакетна задача DataFrame, AQE; спосіб з'єднання, соління, публікація, стовпці C08 – код проєкту | `dpc/spark/jobs/report.py`, `dpc/tools/generator/` |
+| WebSocket у FastAPI/Starlette, uvicorn (`websockets`) | приймання з'єднань шлюзу, ping/pong протоколу (`--ws-ping-interval`). Квиток, реєстр з'єднань, доставка, закриття 1008 – код проєкту | `web/server/app/gateway.py` |
+| Spark Structured Streaming, конектор Kafka | джерело Kafka, межа часу подій, вікна, `dropDuplicatesWithinWatermark`, контрольна точка, `foreachBatch`. Приймач з обліком мікропакетів, пакетний розрахунок – код проєкту | `dpc/spark/jobs/stream.py`, `dpc/api/app/panel.py` |
+| websockets (сценарії) | клієнт стрічки в сценаріях перевірки | `experiments/ws_feed.py` |
 | pyarrow, `zoneinfo` + tzdata | читання Parquet порціями й місцевий час зони для еталона без Spark | `dpc/api/app/reports.py` |

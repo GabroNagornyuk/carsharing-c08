@@ -3,7 +3,8 @@
 Подія unlock.requested -> звернення до симулятора «сервіс авто» (POST /unlock) з ключем
 Idempotency-Key = id операції та обмеженим часом очікування -> ОДНА транзакція:
 позначка (обробник, подія), стан операції, оренда held -> active, подія rental.started,
-сповіщення користувачу. Зміщення в Kafka підтверджується лише після COMMIT (broker.consume).
+сповіщення користувачу (з ЛР5 – із позицією стрічки й вихідною подією в notifications,
+notifications.notify). Зміщення в Kafka підтверджується лише після COMMIT (broker.consume).
 
 Зовнішню дію виконує симулятор; локальна транзакція її не охоплює. Тому після загибелі між
 відповіддю симулятора й COMMIT (fault after_external_before_commit) подія надійде знову,
@@ -27,7 +28,7 @@ import httpx
 from aiokafka.structs import ConsumerRecord
 from psycopg.types.json import Jsonb
 
-from . import background, broker, config, db, events
+from . import background, broker, config, db, events, notifications
 from .faults import fault
 from .jsonlog import log
 
@@ -113,10 +114,13 @@ async def process_unlock(event: dict[str, Any]) -> None:
             await conn.execute(
                 "UPDATE operation SET status = 'succeeded', result = %s, version = version + 1, updated_at = now()"
                 " WHERE id = %s", (Jsonb(result), op_id))
+            cur = await conn.execute("SELECT zone_id FROM car WHERE id = %s", (rental["car_id"],))
+            zone = (await cur.fetchone())["zone_id"]
+            # zone (ЛР5): за цією подією dpc_bridge передає команду старту оренди в DPC
             await events.add(conn, "rental.started", "rental", rental["id"], rental["version"], {
-                "rental_id": rental["id"], "car_id": rental["car_id"], "user_id": rental["user_id"],
+                "rental_id": rental["id"], "car_id": rental["car_id"], "user_id": rental["user_id"], "zone": zone,
                 "started_at": result["started_at"], "operation_id": op_id})
-            await notify(conn, rental["user_id"], "car.unlocked", {**result, "operation_id": op_id}, event_id)
+            await notifications.notify(conn, rental["user_id"], "car.unlocked", {**result, "operation_id": op_id}, event_id)
         else:
             if outcome["status"] == "accepted":  # не мало б статися: оренда під захистом незавершеної операції
                 error = {"code": "rental-not-held", "reason": f"rental is {rental['status']}"}
@@ -125,15 +129,9 @@ async def process_unlock(event: dict[str, Any]) -> None:
             await conn.execute(
                 "UPDATE operation SET status = 'failed', error = %s, version = version + 1, updated_at = now()"
                 " WHERE id = %s", (Jsonb(error), op_id))
-            await notify(conn, rental["user_id"], "unlock.rejected",
+            await notifications.notify(conn, rental["user_id"], "unlock.rejected",
                          {"operation_id": op_id, "rental_id": rental["id"], **error}, event_id)
     log("operation.finished", operation_id=op_id, outcome=outcome["status"], event_id=event_id)
-
-
-async def notify(conn: Any, user_id: str, type_: str, data: dict[str, Any], source_event: str) -> None:
-    await conn.execute(
-        "INSERT INTO notification (user_id, type, data, source_event) VALUES (%s, %s, %s, %s)",
-        (user_id, type_, Jsonb(data), source_event))
 
 
 async def handle(record: ConsumerRecord) -> None:

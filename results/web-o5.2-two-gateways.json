@@ -1,0 +1,48 @@
+{
+  "gateways": {
+    "client_a": "gateway-a",
+    "client_b": "gateway-b"
+  },
+  "rounds": [
+    {
+      "rental_id": "ed7c302b-3fb1-460b-887a-7a584248947e",
+      "operation": "succeeded",
+      "position": 20,
+      "client_a": true,
+      "client_b": true,
+      "kind": "car.unlocked",
+      "same_notification": true,
+      "live_a": true,
+      "live_b": true
+    },
+    {
+      "rental_id": "f90bb3e5-31a6-4e97-93d2-2c3485ffbafe",
+      "operation": "succeeded",
+      "position": 21,
+      "client_a": true,
+      "client_b": true,
+      "kind": "car.unlocked",
+      "same_notification": true,
+      "live_a": true,
+      "live_b": true
+    },
+    {
+      "rental_id": "122daeba-948b-4ea7-aa48-ebffcd6a34d3",
+      "operation": "succeeded",
+      "position": 22,
+      "client_a": true,
+      "client_b": true,
+      "kind": "car.unlocked",
+      "same_notification": true,
+      "live_a": true,
+      "live_b": true
+    }
+  ],
+  "replay": {
+    "replayed_position": 22,
+    "duplicates_a": 1,
+    "duplicates_b": 1,
+    "applied_unchanged": true
+  },
+  "ok": true
+}

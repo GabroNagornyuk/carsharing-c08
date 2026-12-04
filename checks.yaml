@@ -15,6 +15,9 @@ web:
     - О4.4   # відмови publisher_before_send і after_external_before_commit
     - О4.5   # клієнт опитує операцію з Retry-After
     - Д4.1   # формат подій CloudEvents 1.0
+    - О5.3   # стрічка GET /v1/me/notifications?after= і /head, дочитування після розриву
+    - О5.4   # клієнт: квиток, сповіщення наживо, історія, повторне підключення
+    - Д5.5   # контрольні сигнали: ping кожні 20 с, proxy_read_timeout 60 с
   # ЛР3: вхід – сесія в cookie session; шлях функції персоналу з конкретним авто демоданих
   roles:
     staff-action: {method: POST, path: /v1/cars/car-pod-003/service}
@@ -24,11 +27,20 @@ web:
   instances:
     app-a: "http://localhost:8001"
     app-b: "http://localhost:8002"
+  # ЛР5: прямі адреси шлюзів WebSocket (опубліковані порти compose.yaml); через nginx – ws://localhost:8080/v1/ws
+  gateways:
+    - "ws://localhost:8091"
+    - "ws://localhost:8092"
+  heartbeat_s: 20
   services:
     nginx: nginx
     app-a: app-a
     app-b: app-b
     postgres: postgres
+    publisher: publisher
+    worker: worker
+    gateway-a: gateway-a
+    gateway-b: gateway-b
   log_fields:
     time: time
     instance: instance
@@ -53,6 +65,9 @@ dpc:
     - Д4.1   # соління гарячого ключа (skew: salt)
     - Д4.2   # розсилання довідника проти перетасування (broadcast: on|off)
     - Д4.3   # атомарна публікація через вказівник CURRENT
+    - О5.1   # сценарії джерела telemetry, усунення дублів у межах горизонту
+    - О5.3   # допустиме запізнення 2 і 6 хв на тій самій послідовності
+    - Д5.1   # другий профіль вікна: 5 хв без перекриття
   services:
     api: api
     ray-head: ray-head
@@ -86,6 +101,75 @@ dpc:
       - dow
     tolerance: 1.0e-9
     ignore_fields: []
+  # ЛР5: вікна GET /v1/panel і /v1/panel/batch (run=main – сервіс stream, тема telemetry)
+  panel:
+    field: windows
+    keys:
+      - car_id
+      - window_start
+    ignore_fields:
+      - batch_id
+      - written_at
 
-# Наскрізний сценарій – після об'єднання частин (розблокування в Web передає команду старту оренди в DPC).
-scenario: []
+# Наскрізний сценарій Web -> DPC (картка C08, розділ 6): Web бронює конкретне авто й після розблокування
+# передає команду старту оренди в DPC (процес dpc-bridge, command_id = rental_id); лічильник орендованих
+# авто зони змінює тільки DPC; Web показує стан старту в GET /v1/rentals/{id} (start_registration).
+# Симулятор «сервіс авто» відхиляє 10 % розблокувань – для прогону сценарію: SIM_REJECT_SHARE=0.
+scenario:
+  - name: web-book
+    part: web
+    user: reader
+    method: POST
+    path: /v1/rentals
+    body:
+      car_id: car-air-010
+    idempotent: true
+    status: 201
+    save: rental
+  - name: web-unlock
+    part: web
+    user: reader
+    method: POST
+    path: "/v1/rentals/{rental}/unlocks"
+    idempotent: true
+    status: 202
+    save: operation
+  - name: web-active
+    part: web
+    user: reader
+    method: GET
+    path: "/v1/rentals/{rental}"
+    status: 200
+    expect:
+      id: "{rental}"
+      status: active
+    wait: 120
+  - name: dpc-start
+    part: dpc
+    method: GET
+    path: "/v1/rental-starts/{rental}"
+    status: 200
+    expect:
+      command_id: "{rental}"
+      zone: airport
+      state: done
+    wait: 120
+  - name: web-finish
+    part: web
+    user: reader
+    method: POST
+    path: "/v1/rentals/{rental}/cancel"
+    body:
+      km: 12
+    idempotent: true
+    status: 200
+    expect:
+      status: finished
+  - name: dpc-zone-released
+    part: dpc
+    method: GET
+    path: /v1/zone-cars/airport
+    status: 200
+    expect:
+      invariant_ok: true
+    wait: 30

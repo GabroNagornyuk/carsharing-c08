@@ -164,8 +164,13 @@ async def login(body: Login, response: Response) -> dict[str, Any]:
 
 @router.post("/auth/logout", status_code=204)
 async def logout(request: Request, user: Annotated[User, Depends(current_user)]) -> Response:
-    async with db.connection() as conn:
-        await conn.execute("DELETE FROM session WHERE token_hash = %s", (token_hash(request.cookies[COOKIE]),))
+    from . import notifications  # ЛР5; тут, бо notifications імпортує users
+
+    session_hash = token_hash(request.cookies[COOKIE])
+    async with db.connection() as conn, conn.transaction():
+        await conn.execute("DELETE FROM session WHERE token_hash = %s", (session_hash,))
+        # ЛР5, О5.1: явний сигнал шлюзам у тій самій транзакції – закрити з'єднання цієї сесії (1008)
+        await notifications.revoke_session(conn, user.id, session_hash)
     response = Response(status_code=204)
     response.delete_cookie(COOKIE, path="/", httponly=True, samesite="lax", secure=config.COOKIE_SECURE)
     log("auth.logout", user_id=user.id)

@@ -1,0 +1,18 @@
+{
+  "boundary": {
+    "car_id": "car-cen-006",
+    "events_[06:00,06:15)": 16,
+    "events_[06:15,06:30)": 16,
+    "base_events_per_15_min": 15
+  },
+  "stream_vs_batch": {
+    "windows_a": 2682,
+    "windows_b": 2682,
+    "only_a": 0,
+    "only_b": 0,
+    "different_values": 0,
+    "equal": true
+  },
+  "finalizing_event": "tick-end (event_time 08:30) -> watermark 08:25 >= кінець останнього вікна 08:15",
+  "watermark": "2026-10-12T08:25:00+00:00"
+}

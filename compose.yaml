@@ -1,6 +1,6 @@
 # C08 Каршеринг – спільний запуск частин Web і DPC. З кореня репозиторію:
 #   docker compose up -d --build
-# Сервіси додаються лабораторна за лабораторною; зараз – ЛР1–ЛР4 обох курсів.
+# Сервіси додаються лабораторна за лабораторною; зараз – ЛР1–ЛР5 обох курсів.
 # Великий набір для дослідів ЛР4 DPC (10^7 рядків): docker compose run --rm datagen-big
 
 x-after-broker: &after-broker
@@ -47,6 +47,10 @@ x-web-server: &web-server
     EXTERNAL_URL: http://external-sim:8000
     EXTERNAL_TIMEOUT_S: ${EXTERNAL_TIMEOUT_S:-12}
     OPERATION_RETRY_AFTER_S: ${OPERATION_RETRY_AFTER_S:-2}
+    # ЛР5: квиток WebSocket, буфер з'єднання; спільний проєкт – адреса й токен DPC для dpc-bridge
+    WS_TICKET_TTL_S: ${WS_TICKET_TTL_S:-30}
+    DPC_URL: http://api:8000
+    DPC_TOKEN: ${API_TOKEN:-dev-token}
     FAULTS: "on"
   depends_on:
     migrate:
@@ -113,7 +117,32 @@ services:
     depends_on:
       - app-a
       - app-b
+      - gateway-a
+      - gateway-b
     restart: unless-stopped
+
+  # ЛР5: шлюзи WebSocket за nginx (location = /v1/ws, least_conn). Кожен читає всю тему notifications
+  # власною групою споживачів (GROUP_ID). Д5.5: ping кожні HEARTBEAT_S с, pong – протягом стількох же.
+  gateway-a: &gateway
+    <<: *web-server
+    command: ["sh", "-c", "exec uvicorn app.gateway:app --host 0.0.0.0 --port 8000 --no-access-log --ws-ping-interval $${HEARTBEAT_S} --ws-ping-timeout $${HEARTBEAT_S}"]
+    environment:
+      <<: *web-env
+      INSTANCE: gateway-a
+      GROUP_ID: gateway-a
+      HEARTBEAT_S: ${HEARTBEAT_S:-20}
+    ports:
+      - "${GATEWAY_A_PORT:-8091}:8000"
+    depends_on: *after-broker
+  gateway-b:
+    <<: *gateway
+    environment:
+      <<: *web-env
+      INSTANCE: gateway-b
+      GROUP_ID: gateway-b
+      HEARTBEAT_S: ${HEARTBEAT_S:-20}
+    ports:
+      - "${GATEWAY_B_PORT:-8092}:8000"
 
   # ЛР4 Web: брокер Kafka (KRaft, один вузол), теми domain-events, domain-events.dlq, notifications
   broker:
@@ -130,6 +159,9 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    networks:
+      default:
+        aliases: [kafka]   # ім'я брокера в комплекті DPC
     ports:
       - "${KAFKA_HOST_PORT:-9094}:9094"
     healthcheck:
@@ -142,7 +174,8 @@ services:
     command: ["sh", "/scripts/topics.sh"]
     environment:
       BOOTSTRAP: broker:9092
-      TOPICS: domain-events:3 domain-events.dlq:1 notifications:3
+      # telemetry (ЛР5 DPC) – одна партиція: порядок доставки = порядок надсилання (О5.3)
+      TOPICS: domain-events:3 domain-events.dlq:1 notifications:3 telemetry:1
     volumes:
       - ./web/configs/broker/kafka:/scripts:ro
     depends_on:
@@ -175,6 +208,16 @@ services:
       <<: *web-env
       INSTANCE: worker
       GROUP_ID: worker
+    depends_on: *after-broker
+
+  # спільний проєкт (ЛР5): rental.started -> POST /v1/rental-starts DPC, rental.finished -> .../end
+  dpc-bridge:
+    <<: *web-server
+    command: ["python", "-m", "app.dpc_bridge"]
+    environment:
+      <<: *web-env
+      INSTANCE: dpc-bridge
+      GROUP_ID: dpc-bridge
     depends_on: *after-broker
 
   # симулятор «сервіс авто» з картки C08: POST /unlock, 2–8 с, 10 % «посвідчення не підтверджено»
@@ -222,6 +265,8 @@ services:
       # ЛР4: звіт Spark запускає spark-runner; дані й результати – у спільному томі data
       RUNNER_URL: http://spark-runner:8000
       DATA_DIR: /data
+      # ЛР5: GET /v1/panel/batch читає тему запуску потокової задачі
+      KAFKA_BOOTSTRAP: broker:9092
       FAULTS: "on"
     ports:
       - "${API_PORT:-8000}:8000"
@@ -289,6 +334,39 @@ services:
     command: ["sh", "-c", "mkdir -p /data/spark-events && exec spark-class org.apache.spark.deploy.history.HistoryServer"]
     ports:
       - "${SPARK_HISTORY_PORT:-18080}:18080"
+  # ЛР5 DPC: потокова задача telemetry -> ковзні вікна 15/1 хв -> panel_window (run=main).
+  # Контрольна точка – /data/checkpoints/stream-main у томі data: kill + up продовжує з неї (О5.4).
+  stream:
+    <<: *spark
+    command: ["sh", "-c", "mkdir -p /data/spark-events && exec spark-submit --master spark://spark-master:7077 --conf spark.ui.port=4041 --conf spark.cores.max=2 --conf spark.executor.memory=1g --name stream-$${STREAM_RUN} /jobs/stream.py"]
+    environment:
+      SPARK_CONF_DIR: /opt/spark-conf
+      DATABASE_URL: postgresql://app:app@postgres:5432/app
+      KAFKA_BOOTSTRAP: broker:9092
+      TELEMETRY_TOPIC: ${TELEMETRY_TOPIC:-telemetry}
+      STREAM_RUN: ${STREAM_RUN:-main}
+      WATERMARK_MINUTES: ${WATERMARK_MINUTES:-5}
+      WINDOW_MINUTES: ${WINDOW_MINUTES:-15}
+      SLIDE_MINUTES: ${SLIDE_MINUTES:-1}
+      DEDUP: ${DEDUP:-on}
+      MAX_OFFSETS_PER_TRIGGER: ${MAX_OFFSETS_PER_TRIGGER:-500}
+      TRIGGER_S: ${TRIGGER_S:-2}
+      FAULT_DIR: /faults
+    volumes:
+      - data:/data
+      - faults:/faults
+      - ./dpc/spark/jobs:/jobs:ro
+      - ./dpc/configs/spark/spark-defaults.conf:/opt/spark-conf/spark-defaults.conf:ro
+    ports:
+      - "${SPARK_STREAM_UI_PORT:-4041}:4041"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      broker-init:
+        condition: service_completed_successfully
+      spark-master:
+        condition: service_started
+
   # невеликий відтворюваний набір О4.2 (2·10^5 рядків, seed 8) – якщо його ще немає в томі data
   datagen:
     <<: *spark

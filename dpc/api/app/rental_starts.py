@@ -175,13 +175,46 @@ async def get_state(command_id: str) -> dict[str, Any]:
     return _state_json(row)
 
 
+@router.post("/rental-starts/{command_id}/end")
+async def end_rental(command_id: str) -> Any:
+    """Спільний проєкт (ЛР5): завершення оренди в Web звільняє авто зони.
+
+    Одна транзакція: ефект старту під FOR UPDATE -> позначка ended_at -> rented - 1 під FOR UPDATE
+    рядка zone_cars. Повтор (Web передає завершення щонайменше один раз) бачить ended_at і нічого не
+    змінює. Команда ще в черзі – 409 з Retry-After (Web повторить); старт відхилено – звільняти нічого.
+    """
+    async with db.connection() as conn, conn.transaction():
+        cur = await conn.execute("SELECT * FROM rental_start WHERE id = %s", (command_id,))
+        start = await cur.fetchone()
+        if start is None:
+            raise Problem(404, "rental-start-not-found", "Rental start not found")
+        cur = await conn.execute("SELECT * FROM rental_start_effect WHERE command_id = %s FOR UPDATE", (command_id,))
+        effect = await cur.fetchone()
+        if effect is None:
+            if start["state"] in ("queued", "processing"):
+                raise Problem(409, "rental-start-pending", "The start is not processed yet", "retry later",
+                              headers={"Retry-After": "1"})
+            return {"command_id": command_id, "state": start["state"], "released": False, "replayed": False}
+        if effect["ended_at"] is not None:
+            return {"command_id": command_id, "state": start["state"], "released": True, "replayed": True,
+                    "ended_at": effect["ended_at"].isoformat()}
+        await conn.execute("SELECT 1 FROM zone_cars WHERE zone_id = %s FOR UPDATE", (effect["zone_id"],))
+        await conn.execute("UPDATE zone_cars SET rented = rented - 1 WHERE zone_id = %s", (effect["zone_id"],))
+        cur = await conn.execute(
+            "UPDATE rental_start_effect SET ended_at = now() WHERE command_id = %s RETURNING ended_at", (command_id,))
+        ended = (await cur.fetchone())["ended_at"]
+    log("rental.ended", command_id=command_id, zone=effect["zone_id"])
+    return {"command_id": command_id, "state": start["state"], "released": True, "replayed": False,
+            "ended_at": ended.isoformat()}
+
+
 @router.get("/zone-cars/{zone_id}")
 async def get_zone(zone_id: str) -> dict[str, Any]:
     async with db.connection() as conn:
         cur = await conn.execute(
             """
             SELECT z.zone_id, z.cars_total, z.rented,
-                   (SELECT count(*) FROM rental_start_effect e WHERE e.zone_id = z.zone_id) AS effects
+                   (SELECT count(*) FROM rental_start_effect e WHERE e.zone_id = z.zone_id AND e.ended_at IS NULL) AS effects
             FROM zone_cars z WHERE z.zone_id = %s
             """,
             (zone_id,),
@@ -195,7 +228,7 @@ async def get_zone(zone_id: str) -> dict[str, Any]:
         "rented": row["rented"],
         "effects": row["effects"],
         "free": row["cars_total"] - row["rented"],
-        # інваріант: лічильник дорівнює кількості ефектів і не перевищує кількість авто
+        # інваріант: лічильник дорівнює кількості незавершених ефектів і не перевищує кількість авто
         "invariant_ok": row["rented"] == row["effects"] and row["effects"] <= row["cars_total"],
     }
 

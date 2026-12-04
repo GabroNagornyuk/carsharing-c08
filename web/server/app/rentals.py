@@ -124,12 +124,19 @@ async def get_rental(
     rental_id: str, user: Annotated[User, Depends(current_user)], response: Response
 ) -> dict[str, Any]:
     async with db.connection() as conn:
-        cur = await conn.execute("SELECT * FROM rental WHERE id = %s AND user_id = %s", (rental_id, user.id))
+        # спільний проєкт (ЛР5): Web лише ЧИТАЄ зафіксований результат DPC – стан команди старту
+        # оренди з command_id = id оренди; змінює його тільки DPC
+        cur = await conn.execute(
+            "SELECT r.*, rs.state AS dpc_state, rs.reason AS dpc_reason FROM rental r"
+            " LEFT JOIN rental_start rs ON rs.id = r.id WHERE r.id = %s AND r.user_id = %s",
+            (rental_id, user.id),
+        )
         row = await cur.fetchone()
     if row is None:  # чужа оренда – так само 404, щоб не розкривати її існування
         raise Problem(404, "rental-not-found", "Rental not found")
     response.headers["ETag"] = etag(row["version"])
-    return rental_json(row)
+    start = {"state": row["dpc_state"], "reason": row["dpc_reason"]} if row["dpc_state"] else None
+    return {**rental_json(row), "start_registration": start}
 
 
 # ---------------------------------------------------------------- ЛР2 Web, Д2.4: продовження з If-Match

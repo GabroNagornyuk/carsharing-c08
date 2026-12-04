@@ -1,0 +1,28 @@
+{
+  "killed_after_batches": 8,
+  "restarts_from_checkpoint": 2,
+  "replayed_batches": [
+    {
+      "batch_id": 8,
+      "deliveries": 2,
+      "rows": 60
+    }
+  ],
+  "duplicate_window_rows": 0,
+  "vs_run_without_failure": {
+    "windows_a": 2680,
+    "windows_b": 2680,
+    "only_a": 0,
+    "only_b": 0,
+    "different_values": 0,
+    "equal": true
+  },
+  "vs_batch": {
+    "windows_a": 2680,
+    "windows_b": 2680,
+    "only_a": 0,
+    "only_b": 0,
+    "different_values": 0,
+    "equal": true
+  }
+}

@@ -10,7 +10,9 @@ users.py (lab 3: cookie session, /v1/auth/*, /v1/me). Places for the next labs:
   Lab 4 (C08): operations.py (POST /v1/rentals/{id}/unlocks -> 202, GET /v1/operations/{op}),
                     events.py (outbox rows in the same transaction, CloudEvents 1.0), publisher.py and
                     worker.py are separate processes (services publisher, worker)
-  TODO (O5.1)       POST /v1/ws-tickets; the gateway itself is app/gateway.py
+  Lab 5 (C08): notifications.py (POST /v1/ws-tickets, GET /v1/me/notifications, /head; notify() for
+                    the worker), gateway.py (the WebSocket gateways gateway-a, gateway-b), dpc_bridge.py
+                    (rental.started -> POST /v1/rental-starts of DPC, a separate process)
   TODO (O6.3)       SIGTERM: lifecycle.start_draining(), finish started requests
 The contract of all routes is your openapi.yaml (start from openapi.example.yaml).
 """
@@ -31,6 +33,7 @@ from . import (
     idempotency,
     metrics,
     middleware,
+    notifications,
     operations,
     problems,
     rentals,
@@ -68,6 +71,7 @@ app.include_router(cars.router)
 app.include_router(rentals.router)
 app.include_router(users.router)
 app.include_router(operations.router)
+app.include_router(notifications.router)
 # О3.3: змінювальний запит зі стороннього Origin відхиляється до виконання дії
 app.add_middleware(browser.CsrfGuard)
 # Клієнт працює поза Compose на CLIENT_ORIGIN і звертається через nginx. О3.3: лише перелічені

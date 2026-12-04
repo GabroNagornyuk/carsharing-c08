@@ -22,15 +22,17 @@ CONTENT_TYPE = "application/cloudevents+json; charset=utf-8"
 
 
 async def add(
-    conn: AsyncConnection, type_: str, entity_type: str, entity_id: str, entity_version: int, data: dict[str, Any]
+    conn: AsyncConnection, type_: str, entity_type: str, entity_id: str, entity_version: int, data: dict[str, Any],
+    topic: str = "domain-events",
 ) -> str:
+    """topic (ЛР5): domain-events – предметні події; notifications – сповіщення й сигнал виходу для шлюзів."""
     event_id = str(uuid.uuid4())  # стабільний: створюється один раз тут, публікатор лише читає
     await conn.execute(
         """
-        INSERT INTO outbox (id, type, entity_type, entity_id, entity_version, data)
-        VALUES (%s, %s, %s, %s, %s, %s)
+        INSERT INTO outbox (id, type, entity_type, entity_id, entity_version, data, topic)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         """,
-        (event_id, type_, entity_type, entity_id, entity_version, Jsonb(data)),
+        (event_id, type_, entity_type, entity_id, entity_version, Jsonb(data), topic),
     )
     return event_id
 

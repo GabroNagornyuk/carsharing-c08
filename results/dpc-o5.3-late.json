@@ -1,0 +1,36 @@
+{
+  "expectation": "менше запізнення (2 хв) -> більше відкинутих внесків запізнілих подій, але вікна фіналізуються раніше; 6 хв -> майже все враховано, результат пізніше на ~4 хв часу подій",
+  "runs": [
+    {
+      "watermark_minutes": 2,
+      "late_events_generated": 245,
+      "out_of_order": 245,
+      "behind_watermark_estimate": 195,
+      "contributions_expected": 36000,
+      "contributions_counted": 34395,
+      "contributions_dropped": 1605,
+      "dropped_share": 0.0446,
+      "spark_rows_dropped_by_watermark": 107,
+      "windows_differ_from_batch": 1199,
+      "from_window_end_p50_s": 2.96,
+      "from_window_end_p95_s": 3.51,
+      "after_watermark_passed_p50_s": 2.03
+    },
+    {
+      "watermark_minutes": 6,
+      "late_events_generated": 245,
+      "out_of_order": 245,
+      "behind_watermark_estimate": 62,
+      "contributions_expected": 36000,
+      "contributions_counted": 36000,
+      "contributions_dropped": 0,
+      "dropped_share": 0.0,
+      "spark_rows_dropped_by_watermark": 0,
+      "windows_differ_from_batch": 0,
+      "from_window_end_p50_s": 5.07,
+      "from_window_end_p95_s": 5.7,
+      "after_watermark_passed_p50_s": 1.92
+    }
+  ],
+  "same_conditions": "той самий файл late.jsonl (seed 8), одна партиція, пауза 25 мс, maxOffsetsPerTrigger 50, тригер 1 с"
+}

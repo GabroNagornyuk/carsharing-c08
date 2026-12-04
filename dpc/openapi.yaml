@@ -29,6 +29,8 @@ tags:
     description: Приймач результатів задач Ray (ЛР3)
   - name: reports
     description: Пакетний звіт Spark за зонами й днями тижня (ЛР4)
+  - name: panel
+    description: Потокова обробка telemetry – фіналізовані вікна й пакетне порівняння (ЛР5)
 
 paths:
   /health:
@@ -229,6 +231,58 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/rental-starts/{id}/end:
+    post:
+      tags:
+        - rental-starts
+      operationId: endRental
+      summary: Завершення оренди звільняє авто зони (спільний проєкт, ЛР5)
+      description: |
+        Надсилає Web (процес dpc-bridge) за подією rental.finished, id – той самий command_id.
+        Одна транзакція: ефект старту під FOR UPDATE, позначка ended_at, rented − 1 під FOR UPDATE рядка
+        zone_cars. Повтор нічого не змінює (`replayed: true`). Команда ще в черзі – 409 з Retry-After.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Авто звільнено (або звільняти нічого – старт відхилено)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - command_id
+                  - state
+                  - released
+                  - replayed
+                properties:
+                  command_id:
+                    type: string
+                  state:
+                    type: string
+                  released:
+                    type: boolean
+                  replayed:
+                    type: boolean
+                  ended_at:
+                    type: string
+                    format: date-time
+              example:
+                command_id: 690eb3a7-cea6-4658-9fe3-6a7c8cbc7e71
+                state: done
+                released: true
+                replayed: false
+                ended_at: "2026-12-04T19:40:02.118+00:00"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /v1/rental-start-effects:
     post:
       tags:
@@ -569,12 +623,157 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/panel:
+    get:
+      tags:
+        - panel
+      operationId: getPanel
+      summary: Фіналізовані вікна потокової задачі (ковзне 15 хв, крок 1 хв, середнє power_kw за car_id)
+      description: |
+        Лише вікна, які більше не оновлюються: потокова задача в режимі append віддає вікно, коли межа
+        часу подій (watermark = max(event_time) − допустиме запізнення) пройшла його кінець.
+      parameters:
+        - name: run
+          in: query
+          required: false
+          description: Запуск потокової задачі (main – сервіс stream; інші – досліди)
+          schema:
+            type: string
+            default: main
+        - name: car_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20000
+            default: 10000
+      responses:
+        "200":
+          description: Вікна запуску
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Panel"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/panel/batch:
+    get:
+      tags:
+        - panel
+      operationId: getPanelBatch
+      summary: Пакетний розрахунок тих самих вікон з усієї теми запуску (без Spark)
+      description: |
+        Ті самі правила: дублі за event_id відкидаються, службова подія tick не входить у показник, вікна
+        [початок, кінець), подія на межі – у наступному вікні. Межа запізнення не застосовується.
+      parameters:
+        - name: run
+          in: query
+          required: false
+          schema:
+            type: string
+            default: main
+      responses:
+        "200":
+          description: Вікна пакетного розрахунку
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Panel"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
 components:
   securitySchemes:
     apiToken:
       type: http
       scheme: bearer
   schemas:
+    PanelWindow:
+      type: object
+      required:
+        - car_id
+        - window_start
+        - window_end
+        - events
+        - sum_power_kw
+        - avg_power_kw
+      properties:
+        car_id:
+          type: string
+        window_start:
+          type: string
+          format: date-time
+        window_end:
+          type: string
+          format: date-time
+        events:
+          type: integer
+        sum_power_kw:
+          type: number
+        avg_power_kw:
+          type: number
+          description: Середнє, округлене до 4 знаків (ROUND_HALF_EVEN)
+        batch_id:
+          type: integer
+          description: Лише в /v1/panel – мікропакет, що записав вікно
+        written_at:
+          type: string
+          format: date-time
+    Panel:
+      type: object
+      required:
+        - run
+        - windows
+      properties:
+        run:
+          type: string
+        topic:
+          type: string
+        rule:
+          type: object
+        watermark:
+          type:
+            - string
+            - "null"
+          format: date-time
+        count:
+          type: integer
+        windows:
+          type: array
+          items:
+            $ref: "#/components/schemas/PanelWindow"
+      example:
+        run: main
+        topic: telemetry
+        rule:
+          window_minutes: 15
+          slide_minutes: 1
+          watermark_minutes: 5
+          dedup: true
+          key: car_id
+          value: avg(power_kw)
+          finalized_only: true
+        watermark: "2026-10-12T08:25:00+00:00"
+        count: 1
+        windows:
+          - car_id: car-air-001
+            window_start: "2026-10-12T06:00:00Z"
+            window_end: "2026-10-12T06:15:00Z"
+            events: 15
+            sum_power_kw: 412.7
+            avg_power_kw: 27.5133
+            batch_id: 3
+            written_at: "2026-12-04T19:19:22.410+00:00"
     ReportRefresh:
       type: object
       additionalProperties: false

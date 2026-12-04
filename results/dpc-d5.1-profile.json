@@ -1,0 +1,15 @@
+{
+  "profile": "вікно 5 хв без перекриття (крок 5 хв)",
+  "windows": 480,
+  "stream_vs_batch": {
+    "windows_a": 480,
+    "windows_b": 480,
+    "only_a": 0,
+    "only_b": 0,
+    "different_values": 0,
+    "equal": true
+  },
+  "events_per_window": [
+    5
+  ]
+}

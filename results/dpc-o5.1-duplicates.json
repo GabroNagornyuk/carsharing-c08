@@ -1,0 +1,25 @@
+{
+  "duplicates_sent": 101,
+  "dedup_on_vs_normal": {
+    "windows_a": 2680,
+    "windows_b": 2680,
+    "only_a": 0,
+    "only_b": 0,
+    "different_values": 0,
+    "equal": true
+  },
+  "dedup_off_vs_normal": {
+    "windows_a": 2680,
+    "windows_b": 2680,
+    "only_a": 0,
+    "only_b": 0,
+    "different_values": 1171,
+    "equal": false
+  },
+  "events_counted": {
+    "normal": 2400,
+    "dup": 2400,
+    "dup-off": 2501
+  },
+  "horizon": "dropDuplicatesWithinWatermark(event_id), горизонт = допустиме запізнення 5 хв; копії надходять через 0–2 хв після оригіналу"
+}

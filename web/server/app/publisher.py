@@ -3,6 +3,8 @@
 Цикл: транзакція -> порція неопублікованих рядків outbox у порядку запису з
 FOR UPDATE SKIP LOCKED -> надсилання кожної події в domain-events з acks=all (send повертається,
 коли брокер зберіг повідомлення) -> published_at = now() -> COMMIT.
+ЛР5: тема береться з рядка (outbox.topic): сповіщення й сигнал виходу – у notifications з ключем
+id користувача (усі сповіщення одного користувача – в одній партиції, у порядку позицій).
 
 Відмови:
   * загибель до надсилання (fault publisher_before_send) або до COMMIT – транзакція відкочується,
@@ -34,12 +36,12 @@ async def publish_batch(producer: AIOKafkaProducer) -> int:
 
         fault("publisher_before_send")  # О4.4: процес гине, коли рядки вже взято, але нічого не надіслано
         for row in rows:
-            await broker.send(producer, config.EVENTS_TOPIC, row["entity_id"], events.cloudevent(row),
+            await broker.send(producer, row["topic"], row["entity_id"], events.cloudevent(row),
                               headers={"content-type": events.CONTENT_TYPE, "ce_type": row["type"]})
         # усі send повернулися – брокер підтвердив кожне повідомлення; лише тепер позначка
         await conn.execute("UPDATE outbox SET published_at = now() WHERE seq = ANY(%s)", ([r["seq"] for r in rows],))
     for row in rows:
-        log("outbox.published", event_id=str(row["id"]), type=row["type"], key=row["entity_id"])
+        log("outbox.published", event_id=str(row["id"]), type=row["type"], key=row["entity_id"], topic=row["topic"])
     return len(rows)
 
 

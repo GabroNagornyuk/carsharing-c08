@@ -66,6 +66,18 @@
 </fieldset>
 
 <fieldset>
+    <legend>Сповіщення наживо (ЛР5)</legend>
+    <p><span id="ws-status" class="muted">не підключено</span> · застосована позиція <b id="ws-last">0</b>
+        <button id="ws-drop">Розірвати з'єднання</button></p>
+    <table>
+        <thead><tr><th>#</th><th>Подія</th><th>Деталі</th><th>Час (Київ)</th><th>Звідки</th></tr></thead>
+        <tbody id="notes"><tr><td colspan="5" class="muted">—</td></tr></tbody>
+    </table>
+    <p class="muted">Підключення – одноразовим квитком через шлюз WebSocket; після розриву клієнт підключається
+        знову й дочитує пропущене зі стрічки (позначка «історія»).</p>
+</fieldset>
+
+<fieldset>
     <legend>Доступ (перевіряє сервер)</legend>
     <p><label>Оренда за id <input id="rental-id" size="38" placeholder="id чужої оренди"></label>
         <button id="get-rental">Відкрити</button></p>
@@ -80,6 +92,7 @@
 
 <script type="module">
     import {call, kyivTime, login, logout, me, money, mutate, pollOperation, Problem, startUnlock, StillRunning, UnknownResult} from "./api.js";
+    import {NotificationFeed} from "./notifications.js";
 
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
@@ -129,6 +142,31 @@
     $("book-missing").onclick = () => book("no-such-car");
     $("book-service").onclick = () => book("car-pod-004");
 
+    // ЛР5, О5.4: стрічка сповіщень (історія + наживо)
+    const NOTE_TEXT = {"car.unlocked": "Авто розблоковано", "unlock.rejected": "Розблокування відхилено",
+        "test.ping": "Тестове сповіщення"};
+    let feed = null;
+    function showNote(item, source) {
+        const body = $("notes");
+        if (body.querySelector("td[colspan]")) body.innerHTML = "";
+        const d = item.data ?? {};
+        const kind = item.kind ?? item.type;
+        const details = kind === "unlock.rejected" ? esc(d.reason ?? "")
+            : d.rental_id ? `оренда <code>${esc(d.rental_id.slice(0, 8))}</code> · авто ${esc(d.car_id ?? "")}`
+            : esc(d.text ?? "");
+        body.insertAdjacentHTML("afterbegin", `<tr><td>${item.position}</td><td>${esc(NOTE_TEXT[kind] ?? kind)}</td>
+            <td>${details}</td><td>${esc(kyivTime(item.created_at))}</td><td class="muted">${source === "live" ? "наживо" : "історія"}</td></tr>`);
+        $("ws-last").textContent = item.position;
+        if (source === "live") loadRentals();
+    }
+    function startFeed() {
+        feed?.stop();
+        $("notes").innerHTML = `<tr><td colspan="5" class="muted">—</td></tr>`;
+        feed = new NotificationFeed({onApply: showNote, onStatus: (text) => ($("ws-status").textContent = text)});
+        feed.start();
+    }
+    $("ws-drop").onclick = () => feed?.drop();
+
     function ok(html) {
         $("result").innerHTML = `<div class="card ok">${html}</div>`;
     }
@@ -138,6 +176,7 @@
         $("who").textContent = user ? `Увійшли: ${user.name} · роль ${user.role} · ${user.id}` : "не виконано вхід";
         $("logout").hidden = !user;
         if (user) {
+            if (!feed || feed.stopped) startFeed();
             await Promise.all([loadCars(), loadRentals()]);
         } else {
             $("cars").innerHTML = `<tr><td colspan="5" class="muted">увійдіть, щоб бачити авто</td></tr>`;

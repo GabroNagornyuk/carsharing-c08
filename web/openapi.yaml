@@ -36,6 +36,8 @@ tags:
     description: Оренди (бронювання авто)
   - name: operations
     description: Довгі операції (ЛР4)
+  - name: notifications
+    description: Сповіщення наживо – квиток WebSocket, стрічка й межа (ЛР5)
 
 paths:
   /health:
@@ -128,6 +130,9 @@ paths:
         - auth
       operationId: logout
       summary: Вихід – рядок сесії видаляється, старий cookie більше не діє
+      description: |
+        ЛР5: у тій самій транзакції пишеться сигнал session.revoked (тема notifications); кожен шлюз
+        закриває з'єднання WebSocket цієї сесії кодом 1008. З'єднання інших сесій лишаються відкритими.
       responses:
         "204":
           description: Вихід виконано
@@ -539,6 +544,106 @@ paths:
         "422":
           $ref: "#/components/responses/Unprocessable"
 
+  /v1/ws-tickets:
+    post:
+      tags:
+        - notifications
+      operationId: createWsTicket
+      summary: Одноразовий квиток підключення до /v1/ws (строк дії 30 с)
+      description: |
+        Квиток прив'язаний до користувача й сесії, з якої виданий. Шлюз перевіряє його (і Origin) до
+        прийняття з'єднання `GET /v1/ws?ticket=…` (WebSocket через nginx, `location = /v1/ws`) і
+        позначає використаним. Повідомлення шлюзу: `{"type": "hello", "instance", "user_id"}`, далі
+        `{"type": "notification", "id", "position", "kind", "data", "created_at", "event_id"}`.
+        Коди закриття: 1008 – вихід або сесію завершено, 1013 – переповнено буфер з'єднання.
+      responses:
+        "201":
+          description: Квиток видано
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WsTicket"
+              example:
+                ticket: 3m1Q7c2Vb0xYk8sW4rT6pN9aZ5eH1jL0uD3fG7iK2oA
+                expires_at: "2026-12-04T19:20:30.512+00:00"
+                url: /v1/ws?ticket=3m1Q7c2Vb0xYk8sW4rT6pN9aZ5eH1jL0uD3fG7iK2oA
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /v1/me/notifications:
+    get:
+      tags:
+        - notifications
+      operationId: listNotifications
+      summary: Стрічка сповіщень поточного користувача після позиції after
+      description: |
+        Позиції зростають без пропусків (позицію видає рядок стрічки користувача під блокуванням у
+        транзакції запису сповіщення), тож читання `after=` не пропускає пізніше зафіксований запис.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Сповіщення з позиціями більшими за after, за зростанням
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPage"
+              example:
+                items:
+                  - id: "41"
+                    position: 7
+                    type: car.unlocked
+                    data:
+                      rental_id: 690eb3a7-cea6-4658-9fe3-6a7c8cbc7e71
+                      car_id: car-cen-001
+                      rental_status: active
+                      operation_id: op-1b0c8f9e-7a52-4a8b-9b1e-3c2d4e5f6a7b
+                    created_at: "2026-12-04T19:15:35.461+00:00"
+                after: 6
+                next_after: 7
+                more: false
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/me/notifications/head:
+    get:
+      tags:
+        - notifications
+      operationId: notificationsHead
+      summary: Межа стрічки – остання зафіксована позиція
+      responses:
+        "200":
+          description: Остання позиція (0 – сповіщень ще немає)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - position
+                properties:
+                  position:
+                    type: integer
+              example:
+                position: 7
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /v1/operations/{op}:
     get:
       tags:
@@ -894,6 +999,80 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Money"
             - type: "null"
+        start_registration:
+          description: |
+            Лише в GET /v1/rentals/{id} (спільний проєкт, ЛР5): стан команди старту оренди в DPC
+            (command_id = id оренди), який Web читає, але не змінює; null – команду ще не передано.
+          oneOf:
+            - type: object
+              properties:
+                state:
+                  type: string
+                  enum:
+                    - queued
+                    - processing
+                    - done
+                    - rejected
+                    - failed
+                reason:
+                  type:
+                    - string
+                    - "null"
+            - type: "null"
+    WsTicket:
+      type: object
+      required:
+        - ticket
+        - expires_at
+        - url
+      properties:
+        ticket:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        url:
+          type: string
+    Notification:
+      type: object
+      required:
+        - id
+        - position
+        - type
+        - data
+        - created_at
+      properties:
+        id:
+          type: string
+        position:
+          type: integer
+          minimum: 1
+        type:
+          type: string
+          description: car.unlocked, unlock.rejected
+        data:
+          type: object
+        created_at:
+          type: string
+          format: date-time
+    NotificationPage:
+      type: object
+      required:
+        - items
+        - after
+        - next_after
+        - more
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Notification"
+        after:
+          type: integer
+        next_after:
+          type: integer
+        more:
+          type: boolean
 
   responses:
     BadRequest:
