@@ -128,7 +128,7 @@ flowchart LR
 
 | Компонент | Технологія | Роль |
 |---|---|---|
-| `nginx` | nginx 1.31 | балансувальник `least_conn` перед `app-a`, `app-b`; передає `X-Request-ID` |
+| `nginx` | nginx 1.31 | балансувальник `least_conn` перед `app-a`, `app-b` і шлюзами; передає `X-Request-ID`; адреси екземплярів перечитує з DNS Docker кожні 5 с (`resolve`), тож після `docker compose stop/start` перезапуск nginx не потрібен |
 | `app-a`, `app-b` | Python 3.14, FastAPI, psycopg 3 | сервер Web; стану в процесі немає, усе в базі |
 | `api` | Python 3.14, FastAPI, asyncio, `concurrent.futures.ProcessPoolExecutor`, клієнт Ray | сервіс DPC: приймання, черга, диспетчер задач Ray, приймач результатів і ресурс зони; паралельний розрахунок ЛР2 у процесах |
 | `ray-head`, `ray-worker` | Ray 2.59 (той самий образ, що й `api`) | вузли кластера: виконують задачі `start_rental` (перевірка посвідчення й доставка результату приймачу); панель – :8265 |
