@@ -10,21 +10,32 @@
 SERIALIZABLE – у README, розділ «Web · ЛР2».
 """
 
+import re
 import uuid
 from datetime import timedelta
 from typing import Annotated, Any
 
 import psycopg
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 from psycopg import AsyncConnection
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from . import config, db, events, idempotency
 from .problems import Problem
 from .users import User, current_user
 
 router = APIRouter(prefix="/v1")
+
+
+def _json_int(value: Any) -> Any:
+    """Ціле за JSON Schema: 7 і 7.0 – так; "7" чи true – ні (pydantic без цього їх перетворює)."""
+    if isinstance(value, bool | str):
+        raise ValueError("must be a JSON integer")  # noqa: TRY004 - pydantic перетворює на 422 лише ValueError
+    return value
+
+
+JsonInt = Annotated[int, BeforeValidator(_json_int)]
 
 
 class RentalCreate(BaseModel):
@@ -146,21 +157,23 @@ class RentalExtend(BaseModel):
     """Змінити можна лише строк бронювання; власник, стан і версія – не поля запиту (інакше 422)."""
 
     model_config = ConfigDict(extra="forbid")
-    extend_minutes: int = Field(ge=1, le=15)
+    extend_minutes: JsonInt = Field(ge=1, le=15)
 
 
 def etag(version: int) -> str:
     return f'"{version}"'
 
 
+_ETAG = re.compile(r'(W/)?"[0-9]{1,18}"')
+
+
 def _parse_if_match(raw: str | None) -> int:
     if raw is None:
         raise Problem(428, "precondition-required", "If-Match header required",
                       "send If-Match with the ETag from GET /v1/rentals/{id}")
-    value = raw.strip().removeprefix("W/").strip('"')
-    if not value.isdigit():
-        raise Problem(412, "precondition-failed", "Rental was changed", "If-Match does not match the current ETag")
-    return int(value)
+    if not _ETAG.fullmatch(raw.strip()):  # не ETag цього API ("3" або W/"3") – помилка запиту, а не конфлікт версій
+        raise Problem(400, "bad-if-match", "Invalid If-Match header", 'expected an ETag like "3"')
+    return int(raw.strip().removeprefix("W/").strip('"'))
 
 
 @router.patch("/rentals/{rental_id}")
@@ -206,12 +219,16 @@ class RentalClose(BaseModel):
     """Пробіг вводить водій під час завершення: телеметрію картка не вимагає збирати."""
 
     model_config = ConfigDict(extra="forbid")
-    km: int = Field(default=0, ge=0, le=5000)
+    km: JsonInt = Field(default=0, ge=0, le=5000)
 
 
 @router.post("/rentals/{rental_id}/cancel")
 async def cancel_rental(
-    rental_id: str, user: Annotated[User, Depends(current_user)], response: Response, body: RentalClose | None = None
+    rental_id: str,
+    user: Annotated[User, Depends(current_user)],
+    request: Request,
+    response: Response,
+    body: RentalClose | None = None,
 ) -> dict[str, Any]:
     """held -> cancelled або active -> finished умовним записом. Повтор бачить уже зафіксований
     cancelled / finished і повертає його без жодної зміни: авто не «звільняється» вдруге, сума не
@@ -221,6 +238,8 @@ async def cancel_rental(
     північ і перехід на літній час рахується правильно), округлені вгору, × тариф за хвилину +
     км × тариф за кілометр; усе в цілих копійках.
     """
+    if body is None and (await request.body()).strip() == b"null":  # тіло необов'язкове, але якщо є – лише об'єкт
+        raise Problem(422, "invalid-request", "Invalid request data", "the body must be a JSON object")
     km = body.km if body else 0
     async with db.connection() as conn, conn.transaction():
         cur = await conn.execute(

@@ -47,8 +47,8 @@ web:
     route: route
     status: status
     duration: duration_ms
-  # ЛР4: тимчасова недоступність симулятора «сервіс авто» (О4.3)
-  simulator_down: {method: POST, path: "http://localhost:8090/admin/unavailable?seconds=30"}
+  # ЛР4: тимчасова недоступність симулятора «сервіс авто» (порт 8090): маршрут симулятора, {seconds} підставляє засіб
+  simulator_down: "/admin/unavailable?seconds={seconds}"
 
 dpc:
   openapi: dpc/openapi.yaml
@@ -90,12 +90,11 @@ dpc:
         - none
         - lock
         - local
-  # ЛР4: звіт GET /v1/reports/main, порівняння з еталоном за ключами (zone_id, dow)
+  # ЛР4: POST /v1/reports/main/refresh, очікування state = done у GET /v1/reports/main; рядки звіту
+  # й еталона GET /v1/reports/main/reference – в полі rows, порівняння за ключами (zone_id, dow)
   reports:
-    path: /v1/reports/main
-    refresh: /v1/reports/main/refresh
-    state: state
-    field: published.rows
+    wait_field: state
+    field: rows
     keys:
       - zone_id
       - dow

@@ -292,7 +292,7 @@ def dpc_idempotency() -> None:
         first = c.post("/v1/rental-starts", json=body, headers={"Idempotency-Key": key})
         again = c.post("/v1/rental-starts", json=body, headers={"Idempotency-Key": key})
         check("Д3.3 повтор з тим самим ключем і тілом – той самий id",
-              first.status_code == 202 and again.status_code == 200 and again.json()["id"] == first.json()["id"]
+              first.status_code == 202 and again.status_code == 202 and again.json()["id"] == first.json()["id"]
               and again.headers.get("idempotent-replayed") == "true", (first.status_code, again.status_code))
         other = c.post("/v1/rental-starts", json={**body, "command_id": body["command_id"] + "x"},
                        headers={"Idempotency-Key": key})
@@ -306,10 +306,12 @@ def dpc_idempotency() -> None:
                 return await asyncio.gather(*(ac.post("/v1/rental-starts", json=body2, headers={"Idempotency-Key": key2})
                                               for _ in range(10)))
 
-        codes = sorted(r.status_code for r in asyncio.run(dup()))
+        replies = asyncio.run(dup())
+        codes = sorted(r.status_code for r in replies)
         with psycopg.connect(DB) as conn:
             n = conn.execute("SELECT count(*) FROM rental_start WHERE id = %s", (body2["command_id"],)).fetchone()[0]
-        check("     10 одночасних дублікатів – одне приймання (202), решта 200", codes.count(202) == 1 and n == 1, codes)
+        check("     10 одночасних дублікатів – одне приймання, усі 202 з тим самим id",
+              set(codes) == {202} and len({r.json()["id"] for r in replies}) == 1 and n == 1, codes)
 
 
 if __name__ == "__main__":

@@ -120,6 +120,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/Unprocessable"
         "429":
@@ -172,6 +174,7 @@ paths:
           required: true
           schema:
             type: string
+            pattern: "^[a-z0-9-]{1,64}$"
           example: airport
       responses:
         "200":
@@ -353,6 +356,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -387,6 +392,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
     patch:
       tags:
         - rentals
@@ -425,8 +432,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Rental"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -481,12 +492,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Rental"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
 
   /v1/rentals/{id}/unlocks:
     post:
@@ -537,6 +554,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -710,6 +729,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
 
 components:
   securitySchemes:
@@ -729,14 +750,16 @@ components:
         type: string
         minLength: 8
         maxLength: 128
+        pattern: "^[!-~]+$"
       example: k-6f1c2a9e-4b7d-4c1e-9a55-2d3f8b0e7c11
     IfMatch:
       name: If-Match
       in: header
       required: false
-      description: ETag оренди з GET; без заголовка – 428
+      description: ETag оренди з GET; без заголовка – 428, не ETag ("3" або W/"3") – 400
       schema:
         type: string
+        pattern: '^(W/)?"[0-9]{1,18}"$'
       example: '"1"'
     RentalId:
       name: id
@@ -1076,7 +1099,7 @@ components:
 
   responses:
     BadRequest:
-      description: Пошкоджений JSON або немає чи неправильний Idempotency-Key
+      description: Пошкоджений JSON, немає чи неправильний Idempotency-Key, If-Match не у форматі ETag
       content:
         application/problem+json:
           schema:
@@ -1178,7 +1201,7 @@ components:
             status: 428
             instance: /v1/rentals/690eb3a7-cea6-4658-9fe3-6a7c8cbc7e71
     Unprocessable:
-      description: Неправильні дані або Idempotency-Key уже використано з іншим тілом (idempotency-key-reused)
+      description: Неправильні дані (зокрема недопустимі символи в параметрах) або Idempotency-Key уже використано з іншим тілом (idempotency-key-reused)
       content:
         application/problem+json:
           schema:

@@ -7,6 +7,7 @@ the same format. Which statuses and types your API uses is part of your contract
 
 from typing import Any
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -76,5 +77,9 @@ def install(app: FastAPI) -> None:
 def crash(request: Request, exc: Exception) -> JSONResponse:
     """500 for an unexpected error. The middleware calls it itself: the handler of Exception
     runs outside all middleware, and its answer would have no X-Request-ID."""
+    if isinstance(exc, psycopg.DataError):  # напр. байт NUL у рядку з запиту: PostgreSQL його не приймає
+        return Problem(400, "invalid-characters", "Request contains characters the service does not accept").response(
+            request.url.path
+        )
     log("request.crash", error=type(exc).__name__)  # the type only: messages may contain data
     return Problem(500, "internal-error", "Internal server error").response(request.url.path)

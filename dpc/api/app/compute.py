@@ -40,7 +40,8 @@ class ComputeRequest(BaseModel):
     b: float = Field(12.0, ge=0, le=24, description="кінець, години від 6:00")
     n: int = Field(ge=1, le=400_000_000, description="кількість частин поділу")
     workers: int = Field(1, ge=1, le=8)
-    parts: int | None = Field(None, ge=1, le=4096, description="кількість частин поділу; типово = workers (О2.3)")
+    # типово = workers (О2.3); явний null – 400, як у контракті (type: integer); типове None не перевіряється
+    parts: int = Field(None, ge=1, le=4096, description="кількість частин поділу")  # type: ignore[assignment]
     method: Literal["midpoint", "trapezoid", "simpson"] = "midpoint"
     order: Literal["forward", "reverse"] = "forward"
     summation: Literal["naive", "pairwise", "kahan"] = "naive"
@@ -151,7 +152,7 @@ async def compute(body: ComputeRequest, response: Response) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - аварія процесу пулу тощо
             log("compute.failed", error=type(exc).__name__)
             raise Problem(500, "compute-failed", "Computation failed", type(exc).__name__) from None
-    job = {"id": job_id, **job, "params": body.model_dump()}
+    job = {"id": job_id, **job, "params": {**body.model_dump(), "parts": body.parts or body.workers}}
     _results[job_id] = job
     while len(_results) > 100:
         _results.popitem(last=False)

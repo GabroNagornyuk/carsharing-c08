@@ -35,7 +35,7 @@ def car_json(row: dict[str, Any]) -> dict[str, Any]:
 @router.get("/cars")
 async def free_cars(
     _: Annotated[User, Depends(current_user)],
-    zone: Annotated[str, Query(min_length=1, max_length=64)],
+    zone: Annotated[str, Query(pattern=r"^[a-z0-9-]{1,64}$")],  # як у контракті: NUL і довільні байти – 422
 ) -> dict[str, Any]:
     async with db.connection() as conn:
         cur = await conn.execute("SELECT 1 FROM zone WHERE id = %s", (zone,))

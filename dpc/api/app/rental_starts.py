@@ -22,8 +22,9 @@ IN_FLIGHT_LIMIT (О3.2). Поки межу досягнуто, запити че
 сповільнення виконання не призводить до необмеженого подання задач. Результати обробляються в
 порядку завершення, а не подання: кожна задача має власне очікування.
 
-Д3.3: заголовок Idempotency-Key. Повтор із тим самим ключем і тілом повертає ту саму команду,
-з іншим тілом – 409; одночасні дублікати – одне приймання (первинний ключ таблиці ключів).
+Д3.3: заголовок Idempotency-Key. Повтор із тим самим ключем і тілом повертає ту саму відповідь,
+що й перше приймання (202, той самий id, Idempotent-Replayed: true), з іншим тілом – 409;
+одночасні дублікати – одне приймання (первинний ключ таблиці ключів), обидва отримують 202.
 """
 
 import asyncio
@@ -133,8 +134,9 @@ async def accept(
                     old = await cur.fetchone()
                     if old["body_hash"] != _body_hash(body):
                         raise Problem(409, "idempotency-key-reused", "Idempotency-Key was used with another body")
+                    # збережений результат приймання: той самий код 202, що й першого разу, і той самий id
                     return JSONResponse(
-                        _state_json(old), status_code=200,
+                        _state_json(old), status_code=202,
                         headers={"Location": f"/v1/rental-starts/{old['id']}", "Idempotent-Replayed": "true"},
                     )
             cur = await conn.execute(

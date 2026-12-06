@@ -223,8 +223,10 @@ async def get_report(response: Response) -> dict[str, Any]:
     if published is not None:
         reference = await asyncio.to_thread(compute_reference, published["facts"], published["dim"])
         check = compare(published["rows"], reference["rows"], config.REPORT_TOLERANCE)
-    return {"state": last["state"] if last else "never-run", "latest_run": latest, "published": published,
-            "check": check}
+    # rows – на верхньому рівні, як і в еталоні GET /main/reference: засіб перевірки бере обидва
+    # набори з того самого поля (reports.field: rows) і порівнює за ключами (zone_id, dow)
+    return {"state": last["state"] if last else "never-run", "rows": published["rows"] if published else [],
+            "latest_run": latest, "published": published, "check": check}
 
 
 @router.get("/main/reference")

@@ -313,8 +313,9 @@ async def joint_scenario() -> None:
     r = httpx.post(f"{DPC}/v1/rental-starts", headers={**h, "Idempotency-Key": rental}, json={
         "command_id": rental, "car_id": st["car_id"], "driver_id": st["driver_id"], "zone": st["zone"]})
     z2 = httpx.get(f"{DPC}/v1/zone-cars/{zone_id}", headers=h).json()
-    check("     повторна передача з тим самим command_id – 200, rented не змінився",
-          r.status_code == 200 and z2["rented"] == z1["rented"], (r.status_code, z2["rented"]))
+    check("     повторна передача з тим самим command_id – збережена відповідь 202, rented не змінився",
+          r.status_code == 202 and r.headers.get("idempotent-replayed") == "true" and z2["rented"] == z1["rented"],
+          (r.status_code, z2["rented"]))
     httpx.post(f"{WEB}/v1/rentals/{rental}/cancel", json={"km": 7}, headers={**c, **idem()})
     t0 = time.monotonic()
     while time.monotonic() - t0 < 30:

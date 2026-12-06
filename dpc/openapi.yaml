@@ -136,8 +136,8 @@ paths:
         другого запису; той самий `command_id` з іншими полями – 409.
 
         Д3.3: необов'язковий `Idempotency-Key`. Повтор з тим самим ключем і тілом повертає ту саму
-        команду (200, `Idempotent-Replayed: true`); з іншим тілом – 409 `idempotency-key-reused`;
-        одночасні дублікати – одне приймання.
+        відповідь, що й перше приймання (202, той самий `id`, `Idempotent-Replayed: true`); з іншим
+        тілом – 409 `idempotency-key-reused`; одночасні дублікати – одне приймання, обидва отримують 202.
       x-course: receiver
       parameters:
         - name: Idempotency-Key
@@ -178,11 +178,17 @@ paths:
                   zone: airport
       responses:
         "202":
-          description: Прийнято в чергу
+          description: Прийнято в чергу (або повтор з тим самим Idempotency-Key – збережена відповідь)
           headers:
             Location:
               schema:
                 type: string
+            Idempotent-Replayed:
+              description: true – повтор з тим самим ключем, нова команда не створювалась
+              schema:
+                type: string
+                enum:
+                  - "true"
           content:
             application/json:
               schema:
@@ -227,6 +233,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RentalStartState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -277,6 +285,8 @@ paths:
                 released: true
                 replayed: false
                 ended_at: "2026-12-04T19:40:02.118+00:00"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -324,6 +334,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Decision"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -366,6 +378,8 @@ paths:
                         type:
                           - string
                           - "null"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -399,6 +413,8 @@ paths:
                 effects: 1
                 free: 9
                 invariant_ok: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -472,6 +488,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ComputeJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -587,10 +605,14 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/ReportRow"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/reports/main/plan:
     get:
       tags:
@@ -660,6 +682,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Panel"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -687,6 +711,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Panel"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -825,11 +851,17 @@ components:
           type: number
     Report:
       type: object
-      required: [state, latest_run, published, check]
+      required: [state, rows, latest_run, published, check]
       properties:
         state:
           type: string
           enum: [never-run, running, done, failed]
+          description: Стан останнього запуску; засіб перевірки чекає на done (reports.wait_field)
+        rows:
+          type: array
+          description: Рядки опублікованого звіту (те саме, що published.rows; порожньо, поки звіту немає)
+          items:
+            $ref: "#/components/schemas/ReportRow"
         latest_run:
           type:
             - object
@@ -1124,7 +1156,7 @@ components:
 
   responses:
     BadRequest:
-      description: Пошкоджений JSON
+      description: Пошкоджений JSON або неправильні параметри запиту (тип, межі, недопустимі символи)
       content:
         application/problem+json:
           schema:

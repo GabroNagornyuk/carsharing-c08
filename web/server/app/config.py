@@ -68,6 +68,7 @@ EXTERNAL_RETRY_MAX_S = _float("EXTERNAL_RETRY_MAX_S", 10.0)   # найдовша
 
 # ЛР5 Web: квиток WebSocket, шлюзи, передавання старту оренди в DPC
 WS_TICKET_TTL_S = _int("WS_TICKET_TTL_S", 30)            # строк дії одноразового квитка (О5.1)
+WS_TICKET_MARGIN_S = _float("WS_TICKET_MARGIN_S", 2.0)   # запас: шлюз приймає квиток лише перші TTL − 2 с
 WS_SESSION_CHECK_S = _float("WS_SESSION_CHECK_S", 15.0)  # шлюз перевіряє, чи сесії з'єднань ще чинні
 WS_BUFFER = _int("WS_BUFFER", 256)                       # повідомлень у черзі одного з'єднання
 HEARTBEAT_S = _float("HEARTBEAT_S", 20.0)                # Д5.5: період ping (менший за proxy_read_timeout 60 с)

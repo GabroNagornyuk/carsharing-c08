@@ -4,6 +4,9 @@
 
 О5.1 – перед accept() перевіряються Origin (лише CLIENT_ORIGIN) і одноразовий квиток ?ticket=:
   UPDATE ws_ticket SET used_at ... WHERE не використаний і не прострочений, а сесія ще чинна.
+  Прострочений – з запасом WS_TICKET_MARGIN_S (2 с) до expires_at: строк рахується від запису
+  квитка в базу, а клієнт – від свого запиту, тож без запасу квиток, якому за годинником клієнта
+  вже понад 30 с, міг би ще пройти через затримку мережі чи розходження годинників.
   Користувача бере шлюз із квитка, а не з того, що надсилає клієнт. Невдача – відмова до
   прийняття з'єднання (HTTP 403, код закриття 1008 у журналі).
   Зв'язок сесії зі з'єднаннями: кожне з'єднання пам'ятає sha256 сесії, з якої видано квиток.
@@ -25,6 +28,7 @@ import contextlib
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from typing import Any
 
 from aiokafka.structs import ConsumerRecord
@@ -182,11 +186,11 @@ async def _accept_ticket(ticket: str | None) -> dict[str, Any] | None:
         cur = await conn.execute(
             """
             UPDATE ws_ticket t SET used_at = now(), used_by = %s
-            WHERE t.ticket_hash = %s AND t.used_at IS NULL AND t.expires_at > now()
+            WHERE t.ticket_hash = %s AND t.used_at IS NULL AND t.expires_at - %s > clock_timestamp()
               AND EXISTS (SELECT 1 FROM session s WHERE s.token_hash = t.session_hash AND s.expires_at > now())
             RETURNING t.user_id, t.session_hash
             """,
-            (config.INSTANCE, ticket_hash(ticket)),
+            (config.INSTANCE, ticket_hash(ticket), timedelta(seconds=config.WS_TICKET_MARGIN_S)),
         )
         return await cur.fetchone()
 
