@@ -1,0 +1,23 @@
+# Усі текстові файли – з LF і на Windows: скрипти, Dockerfile, SQL, конфігурації й код виконуються
+# в контейнерах Linux, а CRLF ламає sh («Illegal option -») і shebang.
+* text=auto eol=lf
+
+*.sh text eol=lf
+Dockerfile* text eol=lf
+*.migrate text eol=lf
+*.sql text eol=lf
+*.py text eol=lf
+*.conf text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.jsonl text eol=lf
+
+# PowerShell-скрипт запускають на Windows
+*.ps1 text eol=crlf
+
+*.png binary
+*.zip binary
+*.parquet binary
+*.docx binary
+*.pdf binary
