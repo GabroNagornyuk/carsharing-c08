@@ -8,17 +8,52 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Каршеринг</title>
     <style>
-        body { font: 15px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
-        fieldset { margin-bottom: 1.25rem; border: 1px solid #ccc; }
+        :root {
+            --bg: #f4f6f9; --card: #fff; --line: #e3e7ee; --text: #1d2430; --muted: #6b7482;
+            --accent: #1f6feb; --accent-dark: #1858c4; --ok: #1a7f37; --ok-bg: #edf8f0; --bad: #c62828; --bad-bg: #fdeeee;
+        }
+        * { box-sizing: border-box; }
+        body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--bg);
+               max-width: 60rem; margin: 0 auto; padding: 0 1rem 2rem; }
+        h1 { margin: 0 -1rem 1.5rem; padding: 1rem 1.25rem; font-size: 1.4rem; color: #fff;
+             background: linear-gradient(90deg, #1f6feb, #0f4fb3); border-radius: 0 0 12px 12px; }
+        h1::before { content: "🚗 "; }
+        fieldset { margin: 0 0 1.25rem; padding: 1rem 1.25rem; background: var(--card); border: 1px solid var(--line);
+                   border-radius: 12px; box-shadow: 0 1px 3px rgba(20, 30, 50, .06); }
+        legend { padding: .2rem .7rem; font-weight: 600; background: var(--card); border: 1px solid var(--line);
+                 border-radius: 999px; }
         label { margin-right: 1rem; }
-        select, button { font: inherit; }
-        table { border-collapse: collapse; width: 100%; }
-        th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #eee; }
-        .card { padding: .75rem 1rem; border-radius: 6px; margin-top: 1rem; }
-        .ok { background: #eef8ee; border: 1px solid #9c9; }
-        .problem { background: #fdeeee; border: 1px solid #d99; }
-        code { font-family: ui-monospace, monospace; }
-        .muted { color: #666; }
+        input, select, button { font: inherit; }
+        input:not([type=checkbox]), select { padding: .3rem .5rem; border: 1px solid #c9d0db; border-radius: 6px; background: #fff; }
+        input:focus, select:focus { outline: 2px solid rgba(31, 111, 235, .35); border-color: var(--accent); }
+        input[type=checkbox] { accent-color: var(--accent); width: 1rem; height: 1rem; vertical-align: -2px; }
+        button { padding: .35rem .85rem; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent);
+                 color: #fff; cursor: pointer; transition: background .15s; }
+        button:hover { background: var(--accent-dark); }
+        button:disabled { opacity: .55; cursor: default; }
+        p.muted button, #logout, #ws-drop, #mine, #refresh { background: #fff; color: var(--accent); }
+        p.muted button:hover, #logout:hover, #ws-drop:hover, #mine:hover, #refresh:hover { background: #eef4ff; }
+        #insurance-box { display: inline-flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin-left: .5rem;
+                         padding: .25rem .7rem; border: 1px dashed #7aa7f0; border-radius: 8px; background: #f3f8ff; }
+        #insurance-box[hidden] { display: none; }
+        table { border-collapse: collapse; width: 100%; margin-top: .75rem; }
+        th { font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); font-weight: 600; }
+        th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); }
+        tbody tr:hover td { background: #f8fafd; }
+        td button { padding: .2rem .65rem; font-size: .9rem; margin: .1rem 0; }
+        .card { padding: .85rem 1.1rem; border-radius: 10px; margin-top: 1rem; box-shadow: 0 4px 14px rgba(20, 30, 50, .12); }
+        .ok { background: var(--ok-bg); border: 1px solid #9fd3ab; border-left: 5px solid var(--ok); }
+        .problem { background: var(--bad-bg); border: 1px solid #e3a5a5; border-left: 5px solid var(--bad); }
+        /* відповідь на останню дію завжди видна внизу екрана, а не лише в кінці сторінки */
+        #result { position: sticky; bottom: .75rem; z-index: 5; }
+        #result:empty { display: none; }
+        code { font-family: ui-monospace, Consolas, monospace; font-size: .92em; background: #f1f3f7; padding: 0 .25rem; border-radius: 4px; }
+        .muted { color: var(--muted); }
+        .badge { display: inline-block; padding: 0 .5rem; border-radius: 999px; font-size: .85rem; background: #eceff4; }
+        .s-held { background: #fff4d6; color: #8a5a00; } .s-active { background: #e3f0ff; color: #0f4fb3; }
+        .s-finished { background: var(--ok-bg); color: var(--ok); } .s-cancelled, .s-expired { color: var(--muted); }
+        #who { font-weight: 500; }
+        a { color: var(--accent); }
     </style>
 </head>
 <body>
@@ -191,7 +226,7 @@
         try {
             const {data} = await call("GET", "/v1/rentals");
             $("rentals").innerHTML = (data.items ?? []).map((r) => `<tr><td><code>${esc(r.id.slice(0, 8))}…</code></td>
-                <td>${esc(r.car_id)}</td><td>${esc(r.status)}${r.amount ? ` · ${money(r.amount.amount_minor, r.amount.currency)}` : ""}</td>
+                <td>${esc(r.car_id)}</td><td><span class="badge s-${esc(r.status)}">${esc(r.status)}</span>${r.insured ? " 🛡" : ""}${r.amount ? ` · ${money(r.amount.amount_minor, r.amount.currency)}` : ""}</td>
                 <td>${esc(kyivTime(r.created_at))}</td><td>${r.status === "held"
                     ? `<button data-unlock="${esc(r.id)}">Розблокувати</button> <button data-close="${esc(r.id)}">Скасувати</button>`
                     : r.status === "active" ? `<button data-close="${esc(r.id)}">Завершити</button>` : ""}</td></tr>`).join("")

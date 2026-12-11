@@ -372,7 +372,7 @@ echo MIGRATE_TO=012 >> .env && docker compose run --rm migrate   # розшир�
 sh web/tools/rolling-update.sh app-a app-b worker publisher gateway-a gateway-b
 docker compose exec app-a python -m app.backfill_insurance  # заповнення порціями; 0 рядків із NULL
 docker compose exec app-a python -m app.flags on rental-insurance
-sed -i '/MIGRATE_TO/d' .env && docker compose run --rm migrate  # скорочення 013 – коли попередньої версії вже немає
+sed -i '/MIGRATE_TO/d' .env && docker compose run --rm migrate  # скорочення 013 і демодані 902 – коли попередньої версії вже немає
 APP_TAG=lab5 docker compose up -d --no-deps app-b           # повернення попередньої версії (лише до межі, розділ 6)
 ```
 
@@ -654,7 +654,7 @@ close), `proxy_read_timeout 60s`, `proxy_send_timeout 60s`, `upstream gateways {
 тестовій зоні `test-unprotected`; спільна сума без синхронізації – параметр запиту `"mode": "none"` (лише результат розрахунку, без
 зміни бази).
 
-Спільні умови: ЛР1 – коміт `1ba1ff4`, ЛР2 – коміт `01b528f`, ЛР3 – коміт `0013717`, ЛР4 – коміт `61e48c8`, ЛР5 – коміт цього README; Linux, 4 vCPU (Intel Xeon 2.1 ГГц, 4 ядра по 1 потоку),
+Спільні умови: ЛР1 – коміт `1ba1ff4`, ЛР2 – коміт `01b528f`, ЛР3 – коміт `0013717`, ЛР4 – коміт `61e48c8`, ЛР5 – коміт `65fd0c8`, ЛР6 – коміт цього README; Linux, 4 vCPU (Intel Xeon 2.1 ГГц, 4 ядра по 1 потоку),
 15 ГБ RAM; PostgreSQL 17 (ЛР1 – 17.11 у Docker, ЛР2–ЛР4 – 16 поза Docker), сервіси – той самий код під uvicorn
 (Python 3.14, процеси пулу – `forkserver`), два екземпляри Web за nginx; `QUEUE_CAPACITY=50`, `WORKERS=4`,
 повільний виклик 300–900 мс. ЛР3: Ray 2.59 на тій самій машині – вузол head (1 CPU) і вузол worker (2 CPU),
