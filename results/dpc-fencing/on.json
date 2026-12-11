@@ -1,0 +1,28 @@
+{
+  "fencing": true,
+  "steps": [
+    "1. оренда fence-6af60267de авто car-fence-c882cf завершена",
+    "2. fence-a: роль, покоління 19 зареєстроване; взяв команду «заблокувати car-fence-c882cf»; пауза",
+    "3. оренда fence-a спливла; fence-b: роль, покоління 21 зареєстроване (200)",
+    "4. новий водій узяв car-fence-c882cf: оренда fence-773864402e триває",
+    "5. fence-a прокинувся й надіслав запис із поколінням 19: 409 https://example.edu/problems/stale-generation",
+    "   /v1/history/check: ok=True, порушення: []"
+  ],
+  "late_write": {
+    "type": "https://example.edu/problems/stale-generation",
+    "title": "Generation is not the registered one",
+    "status": 409,
+    "detail": "generation 19, registered 21",
+    "instance": "/v1/car-locks",
+    "registered_generation": 21
+  },
+  "history_check": {
+    "scope": "fence-test",
+    "ok": true,
+    "operations": 9,
+    "locks_accepted": 0,
+    "locks_rejected": 1,
+    "latest_registered": 21,
+    "violations": []
+  }
+}

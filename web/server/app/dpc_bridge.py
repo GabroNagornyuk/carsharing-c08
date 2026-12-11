@@ -88,12 +88,19 @@ async def main(stop: asyncio.Event) -> None:
     global _stop, _client
     _stop = stop
     _client = httpx.AsyncClient()
-    consumer = asyncio.create_task(broker.consume(config.EVENTS_TOPIC, config.GROUP_ID, handle))
+    consumer = asyncio.create_task(broker.consume(config.EVENTS_TOPIC, config.GROUP_ID, handle, stop))
     stopper = asyncio.create_task(stop.wait())
     try:
         done, _ = await asyncio.wait({consumer, stopper}, return_when=asyncio.FIRST_COMPLETED)
         if consumer in done:
             consumer.result()
+        else:
+            # ЛР6, О6.3: SIGTERM – нових подій не беремо, поточну доводимо до COMMIT і підтвердження
+            # (не довше HANDLER_DRAIN_S); не встигли – зміщення не підтверджено, подія прийде знову
+            log("handler.draining", timeout_s=config.HANDLER_DRAIN_S)
+            await asyncio.wait({consumer}, timeout=config.HANDLER_DRAIN_S)
+            if consumer.done():
+                consumer.result()
     except Stopping:
         pass
     finally:

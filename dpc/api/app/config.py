@@ -37,7 +37,8 @@ RESOURCE_MODE = os.environ.get("RESOURCE_MODE", "locked")  # locked | unprotecte
 EXECUTION = os.environ.get("EXECUTION", "local")  # local | ray (lab 3)
 IN_FLIGHT_LIMIT = _int("IN_FLIGHT_LIMIT", 8)  # O3.2
 RECEIVER_DELAY_MS = _int("RECEIVER_DELAY_MS", 0)  # D3.4
-FENCING = os.environ.get("FENCING", "on") == "on"  # O6.3
+FENCING = os.environ.get("FENCING", "on") == "on"  # ЛР6: off – без перевірки покоління (лише дослід О6.3)
+LEASE_TTL_S = _int("LEASE_TTL_S", 5)  # ЛР6: строк оренди ролі в etcd (для GET /v1/coordinator)
 
 PROBLEM_BASE = os.environ.get("PROBLEM_BASE", "https://example.edu/problems/")
 

@@ -1,0 +1,80 @@
+{
+  "replay": [
+    {
+      "step": "cars",
+      "status": 200,
+      "ok": true,
+      "instance": "app-a"
+    },
+    {
+      "step": "create",
+      "status": 201,
+      "ok": true,
+      "instance": "app-b"
+    },
+    {
+      "step": "repeat",
+      "status": 201,
+      "ok": true,
+      "instance": "app-a"
+    },
+    {
+      "step": "read",
+      "status": 200,
+      "ok": true,
+      "instance": "app-b"
+    },
+    {
+      "step": "extend",
+      "status": 200,
+      "ok": true,
+      "instance": "app-a"
+    },
+    {
+      "step": "mine",
+      "status": 200,
+      "ok": true,
+      "instance": "app-b"
+    },
+    {
+      "step": "cancel",
+      "status": 200,
+      "ok": true,
+      "instance": "app-a"
+    },
+    {
+      "step": "cancel-again",
+      "status": 200,
+      "ok": true,
+      "instance": "app-b"
+    }
+  ],
+  "events": {
+    "v1": [
+      {
+        "km": 12,
+        "car_id": "car-compat-001",
+        "insured": false,
+        "currency": "UAH",
+        "rental_id": "r-compat-v1",
+        "amount_minor": 12600,
+        "schema_version": 1,
+        "insurance_minor": 0
+      }
+    ],
+    "v2": [
+      {
+        "km": 12,
+        "car_id": "car-compat-001",
+        "insured": true,
+        "currency": "UAH",
+        "rental_id": "r-compat-v2",
+        "amount_minor": 13600,
+        "schema_version": 2,
+        "insurance_minor": 1000
+      }
+    ],
+    "v1_deliveries": 2
+  },
+  "new_client_old_server": 422
+}

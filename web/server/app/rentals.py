@@ -8,6 +8,13 @@
 ЛР2: заголовок Idempotency-Key обов'язковий; ключ, відбиток тіла й відповідь фіксуються в тій
 самій транзакції, що й оренда (idempotency.py). Чому блокування рядка, а не умовний запис чи
 SERIALIZABLE – у README, розділ «Web · ЛР2».
+
+ЛР6 (О6.1): страхування оренди за окрему плату. Поле запиту insurance (true/false, типово false) –
+нове й необов'язкове: запит клієнта попередньої версії без нього бронює, як раніше. insurance: true
+приймається лише з увімкненим прапорцем rental-insurance (flags.py), інакше 409. Ціна страхування
+за хвилину фіксується в оренді під час бронювання (тариф insurance_tariff за класом авто).
+Перехідний режим: оренди, записані попередньою версією, мають insured = NULL і читаються як «без
+страхування» (coalesce), доки їх не заповнить backfill_insurance.py.
 """
 
 import re
@@ -19,9 +26,9 @@ import psycopg
 from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 from psycopg import AsyncConnection
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
 
-from . import config, db, events, idempotency
+from . import config, db, events, flags, idempotency
 from .problems import Problem
 from .users import User, current_user
 
@@ -41,12 +48,21 @@ JsonInt = Annotated[int, BeforeValidator(_json_int)]
 class RentalCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     car_id: str = Field(min_length=1, max_length=64)
+    insurance: StrictBool = False  # ЛР6: нове необов'язкове поле; клієнт попередньої версії його не надсилає
+
+    def fingerprint(self) -> dict[str, Any]:
+        """Тіло для відбитка ключа ідемпотентності. insurance: false (типове) не входить у відбиток, тож
+        {"car_id": …} і {"car_id": …, "insurance": false} – той самий запит: повтор із ключем, збереженим
+        попередньою версією сервера, на новій версії не дає конфлікту відбитків (О6.2)."""
+        return self.model_dump(exclude={"insurance"} if not self.insurance else None)
 
 
 def rental_json(row: dict[str, Any]) -> dict[str, Any]:
     amount = None
     if row["amount_minor"] is not None:
         amount = {"amount_minor": row["amount_minor"], "currency": row["currency"]}
+        if row.get("insurance_minor") is not None:  # ЛР6: частина суми за страхування
+            amount["insurance_minor"] = row["insurance_minor"]
     return {
         "id": row["id"],
         "car_id": row["car_id"],
@@ -58,6 +74,9 @@ def rental_json(row: dict[str, Any]) -> dict[str, Any]:
         "finished_at": row["finished_at"].isoformat() if row["finished_at"] else None,
         "km": row["km"],
         "amount": amount,
+        # ЛР6: нові поля; клієнт попередньої версії їх пропускає. NULL (оренда попередньої версії) – без страхування
+        "insured": bool(row.get("insured")),
+        "insurance_price_min_minor": row.get("insurance_min_minor") if row.get("insured") else None,
     }
 
 
@@ -70,7 +89,7 @@ async def create_rental(
     key = idempotency.require_key(idempotency_key)
 
     async def book(conn: AsyncConnection) -> idempotency.Outcome:
-        cur = await conn.execute("SELECT id, status FROM car WHERE id = %s FOR UPDATE", (body.car_id,))
+        cur = await conn.execute("SELECT id, status, class FROM car WHERE id = %s FOR UPDATE", (body.car_id,))
         car = await cur.fetchone()
         if car is None:
             raise Problem(404, "car-not-found", "Car not found", f"car {body.car_id!r} does not exist")
@@ -92,16 +111,25 @@ async def create_rental(
         if await cur.fetchone() is not None:
             raise Problem(409, "car-busy", "Car is already rented", "the car is in another active rental")
 
+        insurance_price = None
+        if body.insurance:  # ЛР6: нова поведінка – лише з увімкненим прапорцем
+            if not await flags.enabled(conn, flags.INSURANCE):
+                raise Problem(409, "insurance-unavailable", "Rental insurance is not available",
+                              "insurance cannot be chosen yet; book without it")
+            cur = await conn.execute("SELECT price_min_minor FROM insurance_tariff WHERE class = %s", (car["class"],))
+            insurance_price = (await cur.fetchone())["price_min_minor"]
+
         rental_id = str(uuid.uuid4())
         try:
             async with conn.transaction():
                 cur = await conn.execute(
                     """
-                    INSERT INTO rental (id, user_id, car_id, status, created_at, expires_at)
-                    VALUES (%s, %s, %s, 'held', now(), now() + %s)
+                    INSERT INTO rental (id, user_id, car_id, status, created_at, expires_at, insured, insurance_min_minor)
+                    VALUES (%s, %s, %s, 'held', now(), now() + %s, %s, %s)
                     RETURNING *
                     """,
-                    (rental_id, user.id, body.car_id, timedelta(minutes=config.HOLD_MINUTES)),
+                    (rental_id, user.id, body.car_id, timedelta(minutes=config.HOLD_MINUTES),
+                     body.insurance, insurance_price),
                 )
                 row = await cur.fetchone()
         except psycopg.errors.UniqueViolation:
@@ -110,11 +138,12 @@ async def create_rental(
         # ЛР4, О4.2: подія – в тій самій транзакції, що й оренда (таблиця outbox)
         await events.add(conn, "rental.created", "rental", rental_id, row["version"],
                          {"rental_id": rental_id, "car_id": body.car_id, "user_id": user.id,
-                          "expires_at": row["expires_at"].isoformat()})
+                          "expires_at": row["expires_at"].isoformat(), "insured": body.insurance},
+                         data_version=2)
         return idempotency.Outcome(201, rental_json(row), f"/v1/rentals/{rental_id}")
 
     return await idempotency.run(
-        user_id=user.id, operation="POST /v1/rentals", key=key, body=body.model_dump(),
+        user_id=user.id, operation="POST /v1/rentals", key=key, body=body.fingerprint(),
         path="/v1/rentals", action=book,
     )
 
@@ -237,6 +266,8 @@ async def cancel_rental(
     Сума завершеної оренди: фактичні хвилини між started_at і finished_at (timestamptz – оренда через
     північ і перехід на літній час рахується правильно), округлені вгору, × тариф за хвилину +
     км × тариф за кілометр; усе в цілих копійках.
+    ЛР6: зі страхуванням – ще хвилини × ціна страхування, зафіксована під час бронювання (insurance_minor).
+    Оренда попередньої версії (insured IS NULL) – без страхування.
     """
     if body is None and (await request.body()).strip() == b"null":  # тіло необов'язкове, але якщо є – лише об'єкт
         raise Problem(422, "invalid-request", "Invalid request data", "the body must be a JSON object")
@@ -256,22 +287,30 @@ async def cancel_rental(
         if row is None:
             cur = await conn.execute(
                 """
+                WITH t AS (
+                  SELECT r.id, ceil(extract(epoch FROM now() - r.started_at) / 60)::bigint AS minutes,
+                         CASE WHEN r.insured THEN r.insurance_min_minor ELSE 0 END AS insurance_price
+                  FROM rental r WHERE r.id = %s
+                )
                 UPDATE rental r SET status = 'finished', finished_at = now(), km = %s,
-                       amount_minor = ceil(extract(epoch FROM now() - r.started_at) / 60)::bigint * c.price_min_minor
-                                      + %s::bigint * c.price_km_minor,
+                       amount_minor = t.minutes * c.price_min_minor + %s::bigint * c.price_km_minor
+                                      + t.minutes * t.insurance_price,
+                       insurance_minor = t.minutes * t.insurance_price,
+                       insured = coalesce(r.insured, false),
                        currency = c.currency, version = r.version + 1
-                FROM car c
-                WHERE c.id = r.car_id AND r.id = %s AND r.user_id = %s AND r.status = 'active'
+                FROM car c, t
+                WHERE c.id = r.car_id AND t.id = r.id AND r.id = %s AND r.user_id = %s AND r.status = 'active'
                 RETURNING r.*
                 """,
-                (km, km, rental_id, user.id),
+                (rental_id, km, km, rental_id, user.id),
             )
             row = await cur.fetchone()
             if row is not None:  # О4.2: подія завершення – у тій самій транзакції
                 await events.add(conn, "rental.finished", "rental", row["id"], row["version"], {
                     "rental_id": row["id"], "car_id": row["car_id"], "user_id": row["user_id"],
                     "finished_at": row["finished_at"].isoformat(), "km": row["km"],
-                    "amount_minor": row["amount_minor"], "currency": row["currency"]})
+                    "amount_minor": row["amount_minor"], "currency": row["currency"],
+                    "insured": row["insured"], "insurance_minor": row["insurance_minor"]}, data_version=2)
         repeated = row is None
         if repeated:
             cur = await conn.execute("SELECT *, now() AS now FROM rental WHERE id = %s AND user_id = %s",
@@ -289,3 +328,18 @@ async def cancel_rental(
     response.headers["ETag"] = etag(row["version"])
     response.headers["X-Already-Cancelled"] = "true" if repeated else "false"
     return rental_json(row)
+
+
+# ---------------------------------------------------------------- ЛР6 Web: чи доступне страхування
+
+
+@router.get("/insurance")
+async def insurance_offer(_: Annotated[User, Depends(current_user)]) -> dict[str, Any]:
+    """Клієнт нової версії показує вибір страхування, лише коли available = true (прапорець увімкнено)."""
+    async with db.connection() as conn:
+        available = await flags.enabled(conn, flags.INSURANCE)
+        cur = await conn.execute("SELECT class, price_min_minor, currency FROM insurance_tariff ORDER BY price_min_minor")
+        tariffs = await cur.fetchall()
+    return {"available": available,
+            "tariffs": [{"class": t["class"], "price_min_minor": t["price_min_minor"], "currency": t["currency"]}
+                        for t in tariffs]}

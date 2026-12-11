@@ -13,7 +13,9 @@ users.py (lab 3: cookie session, /v1/auth/*, /v1/me). Places for the next labs:
   Lab 5 (C08): notifications.py (POST /v1/ws-tickets, GET /v1/me/notifications, /head; notify() for
                     the worker), gateway.py (the WebSocket gateways gateway-a, gateway-b), dpc_bridge.py
                     (rental.started -> POST /v1/rental-starts of DPC, a separate process)
-  TODO (O6.3)       SIGTERM: lifecycle.start_draining(), finish started requests
+  Lab 6 (C08): flags.py (feature flag rental-insurance), backfill_insurance.py (backfill in portions),
+                    rentals.py (insurance), serve.py + lifecycle.py (SIGTERM: /ready 503, close the socket,
+                    finish started requests)
 The contract of all routes is your openapi.yaml (start from openapi.example.yaml).
 """
 

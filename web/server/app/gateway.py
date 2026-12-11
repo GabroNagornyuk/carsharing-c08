@@ -21,6 +21,12 @@
   якщо pong не прийшов за 20 с; 20 с менше за proxy_read_timeout nginx (60 с).
 Кожне з'єднання має власну обмежену чергу (WS_BUFFER) і окреме завдання надсилання, тож
 повільний клієнт не затримує читання теми; переповнення черги – закриття кодом 1013.
+
+ЛР6, О6.3 – коректне завершення (запуск через app.serve): після SIGTERM шлюз не приймає нових
+з'єднань (/ready = 503, нове підключення закривається кодом 1012 до accept) і за GATEWAY_DRAIN_S
+поступово закриває наявні кодом 1012 (Service Restart). Поступово – щоб клієнти не перепідключались
+одночасно: вони відкривають нове з'єднання (через nginx – до іншого шлюзу) і дочитують пропущене зі
+стрічки від останньої позиції (О5.3). Прапорець готовності сам з'єднань не закриває – це робить drain().
 """
 
 import asyncio
@@ -35,7 +41,7 @@ from aiokafka.structs import ConsumerRecord
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
-from . import broker, config, db, metrics, middleware, problems, service, telemetry
+from . import broker, config, db, lifecycle, metrics, middleware, problems, service, telemetry
 from .jsonlog import log
 from .notifications import ticket_hash
 
@@ -144,6 +150,23 @@ async def _check_sessions_forever() -> None:
                 c.close(1008, "session ended")
 
 
+async def drain() -> None:
+    """О6.3: закрити всі з'єднання кодом 1012 рівномірно за GATEWAY_DRAIN_S секунд."""
+    conns = _all()
+    log("gateway.draining", connections=len(conns), seconds=config.GATEWAY_DRAIN_S)
+    if not conns:
+        return
+    step = config.GATEWAY_DRAIN_S / len(conns)
+    for i, conn in enumerate(conns):
+        if i:
+            await asyncio.sleep(step)
+        conn.close(1012, "service restart")
+    log("gateway.drained", closed=len(conns))
+
+
+lifecycle.on_drain(drain)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     await db.open_pool(size=4)
@@ -197,6 +220,10 @@ async def _accept_ticket(ticket: str | None) -> dict[str, Any] | None:
 
 @app.websocket("/v1/ws")
 async def notifications(socket: WebSocket) -> None:
+    if lifecycle.is_draining():  # О6.3: нову роботу не приймаємо – клієнт підключиться до іншого шлюзу
+        log("ws.rejected", reason="draining", code=1012)
+        await socket.close(code=1012)
+        return
     origin = socket.headers.get("origin")
     if origin not in config.CLIENT_ORIGINS:
         log("ws.rejected", reason="origin", origin=origin, code=1008)

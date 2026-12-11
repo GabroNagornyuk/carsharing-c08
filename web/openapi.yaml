@@ -63,6 +63,42 @@ paths:
                 status: ok
                 instance: app-a
 
+  /ready:
+    get:
+      tags:
+        - service
+      operationId: getReady
+      summary: Готовність приймати запити (база доступна, процес не завершується)
+      description: |
+        ЛР6, О6.3: після SIGTERM – 503 (draining), відповіді йдуть із Connection: close, а через
+        DRAIN_DELAY_S процес закриває сокет і завершує розпочаті запити.
+      security: []
+      responses:
+        "200":
+          description: Готовий
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  instance:
+                    type: string
+        "503":
+          description: База недоступна або процес завершується
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+
   /v1/auth/login:
     post:
       tags:
@@ -300,6 +336,11 @@ paths:
         повертає збережену відповідь (той самий код, тіло й Location, `Idempotent-Replayed: true`),
         зокрема й збережену предметну відмову 404/409; з іншим тілом – 422; ключ ще обробляється
         іншою транзакцією – 409 `idempotency-key-in-progress` з `Retry-After`. Ключ діє 24 год.
+
+        ЛР6: необов'язкове поле `insurance` – страхування оренди за окрему плату. Запит без нього
+        (клієнт попередньої версії) бронює, як раніше, без страхування. `insurance: true` при вимкненому
+        прапорці функції rental-insurance – 409 `insurance-unavailable`. `insurance: false` і відсутнє поле –
+        той самий запит (і для відбитка ключа ідемпотентності).
       x-course: main
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -327,6 +368,11 @@ paths:
                 summary: Автомобіль на обслуговуванні – 409
                 value:
                   car_id: car-pod-004
+              insured:
+                summary: ЛР6 – зі страхуванням (лише з увімкненим прапорцем, інакше 409)
+                value:
+                  car_id: car-cen-002
+                  insurance: true
       responses:
         "201":
           description: Бронювання створено (або збережена відповідь на повтор з тим самим ключем)
@@ -352,6 +398,8 @@ paths:
                 finished_at: null
                 km: null
                 amount: null
+                insured: false
+                insurance_price_min_minor: null
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -364,6 +412,47 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
+
+  /v1/insurance:
+    get:
+      tags:
+        - rentals
+      operationId: getInsuranceOffer
+      summary: ЛР6 – чи можна обрати страхування (прапорець функції) і ціни за класом авто
+      responses:
+        "200":
+          description: Пропозиція страхування
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - available
+                  - tariffs
+                properties:
+                  available:
+                    type: boolean
+                  tariffs:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - class
+                        - price_min_minor
+                        - currency
+                      properties:
+                        class:
+                          type: string
+                          enum:
+                            - economy
+                            - comfort
+                            - business
+                        price_min_minor:
+                          type: integer
+                        currency:
+                          type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /v1/rentals/{id}:
     get:
@@ -898,6 +987,10 @@ components:
           type: string
           minLength: 1
           maxLength: 64
+        insurance:
+          type: boolean
+          default: false
+          description: ЛР6 – страхування оренди за окрему плату (ціна за хвилину за класом авто)
     RentalExtend:
       type: object
       additionalProperties: false
@@ -1019,9 +1112,24 @@ components:
             - integer
             - "null"
         amount:
+          description: Сума завершеної оренди; ЛР6 – з insurance_minor (частина за страхування), якщо відома
           oneOf:
-            - $ref: "#/components/schemas/Money"
+            - allOf:
+                - $ref: "#/components/schemas/Money"
+                - type: object
+                  properties:
+                    insurance_minor:
+                      type: integer
+                      description: Частина суми за страхування, копійки (0 – без страхування)
             - type: "null"
+        insured:
+          type: boolean
+          description: ЛР6 – оренду заброньовано зі страхуванням (оренди попередньої версії – false)
+        insurance_price_min_minor:
+          type:
+            - integer
+            - "null"
+          description: ЛР6 – ціна страхування за хвилину, зафіксована під час бронювання (null – без страхування)
         start_registration:
           description: |
             Лише в GET /v1/rentals/{id} (спільний проєкт, ЛР5): стан команди старту оренди в DPC

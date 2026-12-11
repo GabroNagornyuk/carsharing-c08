@@ -1,0 +1,45 @@
+{
+  "fencing": false,
+  "steps": [
+    "1. оренда fence-be374a323e авто car-fence-2310d1 завершена",
+    "2. fence-a: роль, покоління 13 зареєстроване; взяв команду «заблокувати car-fence-2310d1»; пауза",
+    "3. оренда fence-a спливла; fence-b: роль, покоління 15 зареєстроване (200)",
+    "4. новий водій узяв car-fence-2310d1: оренда fence-53aceef761 триває",
+    "5. fence-a прокинувся й надіслав запис із поколінням 13: 200 ",
+    "   /v1/history/check: ok=False, порушення: ['stale-accepted', 'locked-car-in-rental']"
+  ],
+  "late_write": {
+    "rental_id": "fence-be374a323e",
+    "car_id": "car-fence-2310d1",
+    "accepted": true,
+    "duplicate": false,
+    "generation": 13,
+    "history_id": 80,
+    "car_in_rental": true
+  },
+  "history_check": {
+    "scope": "fence-test",
+    "ok": false,
+    "operations": 6,
+    "locks_accepted": 1,
+    "locks_rejected": 0,
+    "latest_registered": 15,
+    "violations": [
+      {
+        "kind": "stale-accepted",
+        "history_id": 80,
+        "generation": 13,
+        "latest_registered": 15,
+        "owner": "fence-a",
+        "car_id": "car-fence-2310d1"
+      },
+      {
+        "kind": "locked-car-in-rental",
+        "history_id": 80,
+        "car_id": "car-fence-2310d1",
+        "rental_id": "fence-be374a323e",
+        "owner": "fence-a"
+      }
+    ]
+  }
+}

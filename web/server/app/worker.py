@@ -134,6 +134,26 @@ async def process_unlock(event: dict[str, Any]) -> None:
     log("operation.finished", operation_id=op_id, outcome=outcome["status"], event_id=event_id)
 
 
+async def process_finished(event: dict[str, Any]) -> None:
+    """ЛР6: сповіщення водію про суму завершеної оренди, зокрема частину за страхування.
+
+    О6.2 – обидві схеми події rental.finished: v2 (dataschema …:v2) має insured і insurance_minor;
+    v1 (без dataschema – записана попередньою версією сервера, може ще лежати в брокері) їх не має:
+    оренда без страхування, insurance_minor = 0. Розбір v1 не видаляється, доки такі події можуть бути в темі.
+    """
+    data = event["data"]
+    version = events.schema_version(event)
+    insured = bool(data.get("insured")) if version >= 2 else False
+    insurance_minor = int(data.get("insurance_minor") or 0) if version >= 2 else 0
+    payload = {"rental_id": data["rental_id"], "car_id": data["car_id"], "km": data["km"],
+               "amount_minor": data["amount_minor"], "currency": data["currency"],
+               "insured": insured, "insurance_minor": insurance_minor, "schema_version": version}
+    async with db.connection() as conn, conn.transaction():
+        created = await notifications.notify(conn, data["user_id"], "rental.finished", payload, event["id"])
+    log("rental.finished_notified", rental_id=data["rental_id"], schema_version=version,
+        duplicate=created is None, event_id=event["id"])
+
+
 async def handle(record: ConsumerRecord) -> None:
     try:
         event = events.parse(json.loads(record.value))
@@ -143,6 +163,8 @@ async def handle(record: ConsumerRecord) -> None:
         return
     if event["type"] == "unlock.requested":
         await process_unlock(event)
+    elif event["type"] == "rental.finished":
+        await process_finished(event)
 
 
 async def main(stop: asyncio.Event) -> None:
@@ -150,12 +172,19 @@ async def main(stop: asyncio.Event) -> None:
     _stop = stop
     _client = httpx.AsyncClient()
     await db.open_pool(size=3)
-    consumer = asyncio.create_task(broker.consume(config.EVENTS_TOPIC, config.GROUP_ID, handle))
+    consumer = asyncio.create_task(broker.consume(config.EVENTS_TOPIC, config.GROUP_ID, handle, stop))
     stopper = asyncio.create_task(stop.wait())
     try:
         done, _ = await asyncio.wait({consumer, stopper}, return_when=asyncio.FIRST_COMPLETED)
         if consumer in done:
-            consumer.result()  # помилка споживача – процес завершується, Docker його перезапустить
+            consumer.result()
+        else:
+            # ЛР6, О6.3: SIGTERM – нових подій не беремо, поточну доводимо до COMMIT і підтвердження
+            # (не довше HANDLER_DRAIN_S); не встигли – зміщення не підтверджено, подія прийде знову
+            log("handler.draining", timeout_s=config.HANDLER_DRAIN_S)
+            await asyncio.wait({consumer}, timeout=config.HANDLER_DRAIN_S)
+            if consumer.done():
+                consumer.result()  # помилка споживача – процес завершується, Docker його перезапустить
     except Stopping:
         pass
     finally:

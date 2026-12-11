@@ -17,4 +17,5 @@ COPY app ./app
 RUN mkdir -p /faults
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+# ЛР6, О6.3: app.serve – uvicorn із коректним завершенням після SIGTERM (див. app/serve.py)
+CMD ["python", "-m", "app.serve", "app.main:app"]

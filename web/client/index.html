@@ -46,6 +46,9 @@
         </select>
     </label>
     <button id="refresh">Оновити</button>
+    <!-- ЛР6 (клієнт 2.0): вибір страхування показується лише тоді, коли GET /v1/insurance каже available -->
+    <label id="insurance-box" hidden><input type="checkbox" id="insurance"> Страхування оренди
+        <span id="insurance-prices" class="muted"></span></label>
     <table>
         <thead><tr><th>Авто</th><th>Клас</th><th>Заряд</th><th>Тариф</th><th></th></tr></thead>
         <tbody id="cars"><tr><td colspan="5" class="muted">—</td></tr></tbody>
@@ -219,7 +222,22 @@
             <div class="muted"><code>${esc(p.type)}</code></div></div>`;
     }
 
+    // ЛР6: страхування доступне лише з увімкненим прапорцем функції на сервері
+    async function loadInsurance() {
+        try {
+            const {data} = await call("GET", "/v1/insurance");
+            $("insurance-box").hidden = !data.available;
+            if (!data.available) $("insurance").checked = false;
+            $("insurance-prices").textContent = data.tariffs
+                .map((t) => `${t.class}: ${money(t.price_min_minor, t.currency)}/хв`).join(" · ");
+        } catch {
+            $("insurance-box").hidden = true;  // сервер попередньої версії маршруту не має – вибору немає
+            $("insurance").checked = false;
+        }
+    }
+
     async function loadCars() {
+        loadInsurance();
         try {
             const {data} = await call("GET", `/v1/cars?zone=${encodeURIComponent($("zone").value)}`);
             const rows = (data.items ?? []).map((c) => `<tr>
@@ -236,11 +254,12 @@
 
     async function book(carId) {
         try {
-            const {status, headers, data, attempts} = await mutate("POST", "/v1/rentals", {car_id: carId},
+            const {status, headers, data, attempts} = await mutate("POST", "/v1/rentals",
+                $("insurance").checked ? {car_id: carId, insurance: true} : {car_id: carId},
                 {onAttempt: (a) => ($("result").innerHTML = `<div class="card">Спроба ${a.attempt}: ${a.status ?? a.error}…</div>`)});
             $("result").innerHTML = `<div class="card ok">
                 <b>${status} · Бронювання створено</b><br>
-                Авто <code>${esc(data.car_id)}</code>, стан <b>${esc(data.status)}</b><br>
+                Авто <code>${esc(data.car_id)}</code>, стан <b>${esc(data.status)}</b>${data.insured ? ` · зі страхуванням (${money(data.insurance_price_min_minor)}/хв)` : ""}<br>
                 Тримається до ${esc(kyivTime(data.expires_at))} (Київ)<br>
                 <span class="muted">Оренда <code>${esc(headers.get("location") ?? data.id)}</code> · спроб: ${attempts}${headers.get("idempotent-replayed") === "true" ? " · збережений результат" : ""}</span></div>`;
             loadCars();
@@ -280,7 +299,7 @@
             const {data, headers} = await call("POST", `/v1/rentals/${encodeURIComponent(rentalId)}/cancel`,
                 {body: {km: Number($("km").value) || 0}});
             ok(data.status === "finished"
-                ? `<b>Оренду завершено</b>: ${esc(data.km)} км, до сплати ${money(data.amount.amount_minor, data.amount.currency)}${headers.get("x-already-cancelled") === "true" ? " (повтор – не списано вдруге)" : ""}`
+                ? `<b>Оренду завершено</b>: ${esc(data.km)} км, до сплати ${money(data.amount.amount_minor, data.amount.currency)}${data.amount.insurance_minor ? `, з них страхування ${money(data.amount.insurance_minor, data.amount.currency)}` : ""}${headers.get("x-already-cancelled") === "true" ? " (повтор – не списано вдруге)" : ""}`
                 : `<b>Бронювання скасовано</b>`);
         } catch (error) {
             showProblem(error);

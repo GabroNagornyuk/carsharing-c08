@@ -1,0 +1,284 @@
+{
+  "roll_cmd": "bash /tmp/stand/roll.sh app-a app-b gateway-a gateway-b",
+  "roll_exit_code": 0,
+  "users": 8,
+  "duration_s": 49.3,
+  "roll_started_s": 10.0,
+  "roll_finished_s": 37.7,
+  "requests": 23482,
+  "technical_errors": 0,
+  "technical_share_pct": 0.0,
+  "domain_409": 1257,
+  "other_4xx": 0,
+  "by_status": {
+    "200": 16983,
+    "201": 5242,
+    "409": 1257
+  },
+  "by_instance": {
+    "app-b": 12025,
+    "app-a": 11457
+  },
+  "errors_sample": [],
+  "timeline": [
+    {
+      "s": 0,
+      "requests": 415,
+      "technical": 0
+    },
+    {
+      "s": 1,
+      "requests": 574,
+      "technical": 0
+    },
+    {
+      "s": 2,
+      "requests": 545,
+      "technical": 0
+    },
+    {
+      "s": 3,
+      "requests": 484,
+      "technical": 0
+    },
+    {
+      "s": 4,
+      "requests": 499,
+      "technical": 0
+    },
+    {
+      "s": 5,
+      "requests": 547,
+      "technical": 0
+    },
+    {
+      "s": 6,
+      "requests": 498,
+      "technical": 0
+    },
+    {
+      "s": 7,
+      "requests": 364,
+      "technical": 0
+    },
+    {
+      "s": 8,
+      "requests": 417,
+      "technical": 0
+    },
+    {
+      "s": 9,
+      "requests": 494,
+      "technical": 0
+    },
+    {
+      "s": 10,
+      "requests": 499,
+      "technical": 0
+    },
+    {
+      "s": 11,
+      "requests": 503,
+      "technical": 0
+    },
+    {
+      "s": 12,
+      "requests": 405,
+      "technical": 0
+    },
+    {
+      "s": 13,
+      "requests": 393,
+      "technical": 0
+    },
+    {
+      "s": 14,
+      "requests": 378,
+      "technical": 0
+    },
+    {
+      "s": 15,
+      "requests": 465,
+      "technical": 0
+    },
+    {
+      "s": 16,
+      "requests": 488,
+      "technical": 0
+    },
+    {
+      "s": 17,
+      "requests": 456,
+      "technical": 0
+    },
+    {
+      "s": 18,
+      "requests": 460,
+      "technical": 0
+    },
+    {
+      "s": 19,
+      "requests": 430,
+      "technical": 0
+    },
+    {
+      "s": 20,
+      "requests": 416,
+      "technical": 0
+    },
+    {
+      "s": 21,
+      "requests": 496,
+      "technical": 0
+    },
+    {
+      "s": 22,
+      "requests": 457,
+      "technical": 0
+    },
+    {
+      "s": 23,
+      "requests": 503,
+      "technical": 0
+    },
+    {
+      "s": 24,
+      "requests": 508,
+      "technical": 0
+    },
+    {
+      "s": 25,
+      "requests": 532,
+      "technical": 0
+    },
+    {
+      "s": 26,
+      "requests": 601,
+      "technical": 0
+    },
+    {
+      "s": 27,
+      "requests": 545,
+      "technical": 0
+    },
+    {
+      "s": 28,
+      "requests": 541,
+      "technical": 0
+    },
+    {
+      "s": 29,
+      "requests": 522,
+      "technical": 0
+    },
+    {
+      "s": 30,
+      "requests": 590,
+      "technical": 0
+    },
+    {
+      "s": 31,
+      "requests": 520,
+      "technical": 0
+    },
+    {
+      "s": 32,
+      "requests": 495,
+      "technical": 0
+    },
+    {
+      "s": 33,
+      "requests": 497,
+      "technical": 0
+    },
+    {
+      "s": 34,
+      "requests": 528,
+      "technical": 0
+    },
+    {
+      "s": 35,
+      "requests": 481,
+      "technical": 0
+    },
+    {
+      "s": 36,
+      "requests": 534,
+      "technical": 0
+    },
+    {
+      "s": 37,
+      "requests": 474,
+      "technical": 0
+    },
+    {
+      "s": 38,
+      "requests": 498,
+      "technical": 0
+    },
+    {
+      "s": 39,
+      "requests": 476,
+      "technical": 0
+    },
+    {
+      "s": 40,
+      "requests": 554,
+      "technical": 0
+    },
+    {
+      "s": 41,
+      "requests": 549,
+      "technical": 0
+    },
+    {
+      "s": 42,
+      "requests": 458,
+      "technical": 0
+    },
+    {
+      "s": 43,
+      "requests": 481,
+      "technical": 0
+    },
+    {
+      "s": 44,
+      "requests": 492,
+      "technical": 0
+    },
+    {
+      "s": 45,
+      "requests": 452,
+      "technical": 0
+    },
+    {
+      "s": 46,
+      "requests": 541,
+      "technical": 0
+    },
+    {
+      "s": 47,
+      "requests": 427,
+      "technical": 0
+    }
+  ],
+  "notifications": {
+    "injected": 91,
+    "missing": [],
+    "ws": {
+      "first_instance": "gateway-b",
+      "closes": [
+        {
+          "code": 1012,
+          "instance": "gateway-b"
+        }
+      ],
+      "reconnected_to": [
+        "gateway-a"
+      ]
+    },
+    "duplicates_skipped": 9,
+    "from_history": 75
+  },
+  "ok": true
+}

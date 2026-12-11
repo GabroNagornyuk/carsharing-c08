@@ -1,6 +1,7 @@
 # C08 Каршеринг – спільний запуск частин Web і DPC. З кореня репозиторію:
 #   docker compose up -d --build
-# Сервіси додаються лабораторна за лабораторною; зараз – ЛР1–ЛР5 обох курсів.
+# Сервіси додаються лабораторна за лабораторною; зараз – ЛР1–ЛР6 обох курсів.
+# ЛР6 Web: поетапна зміна схеми – MIGRATE_TO=012 у .env зупиняє migrate перед скороченням (013).
 # Великий набір для дослідів ЛР4 DPC (10^7 рядків): docker compose run --rm datagen-big
 
 x-after-broker: &after-broker
@@ -51,6 +52,10 @@ x-web-server: &web-server
     WS_TICKET_TTL_S: ${WS_TICKET_TTL_S:-30}
     DPC_URL: http://api:8000
     DPC_TOKEN: ${API_TOKEN:-dev-token}
+    # ЛР6: коректне завершення (О6.3) – 2 с «готовність 503», потім закриття сокета й до 20 с на розпочаті запити
+    DRAIN_DELAY_S: ${DRAIN_DELAY_S:-2}
+    GRACEFUL_TIMEOUT_S: ${GRACEFUL_TIMEOUT_S:-20}
+    GATEWAY_DRAIN_S: ${GATEWAY_DRAIN_S:-5}
     FAULTS: "on"
   depends_on:
     migrate:
@@ -125,7 +130,7 @@ services:
   # власною групою споживачів (GROUP_ID). Д5.5: ping кожні HEARTBEAT_S с, pong – протягом стількох же.
   gateway-a: &gateway
     <<: *web-server
-    command: ["sh", "-c", "exec uvicorn app.gateway:app --host 0.0.0.0 --port 8000 --no-access-log --ws-ping-interval $${HEARTBEAT_S} --ws-ping-timeout $${HEARTBEAT_S}"]
+    command: ["sh", "-c", "exec python -m app.serve app.gateway:app --ws-ping $${HEARTBEAT_S}"]
     environment:
       <<: *web-env
       INSTANCE: gateway-a
@@ -267,6 +272,10 @@ services:
       DATA_DIR: /data
       # ЛР5: GET /v1/panel/batch читає тему запуску потокової задачі
       KAFKA_BOOTSTRAP: broker:9092
+      # ЛР6: власник ролі car-lock (GET /v1/coordinator) і перевірка покоління на ресурсі (off – лише дослід О6.3)
+      ETCD_URL: http://etcd:2379
+      FENCING: ${FENCING:-on}
+      LEASE_TTL_S: ${LEASE_TTL_S:-5}
       FAULTS: "on"
     ports:
       - "${API_PORT:-8000}:8000"
@@ -384,6 +393,43 @@ services:
       - data:/data
       - ./dpc/tools/generator:/generator:ro
     restart: "no"
+
+  # ЛР6 DPC: etcd і два координатори ролі «служба віддаленого блокування після оренди» (/roles/car-lock).
+  # Оренда ролі – TTL LEASE_TTL_S (5 с) із продовженням; покоління – create_revision ключа ролі.
+  # Пауза власника: docker compose pause coordinator-a && sleep 9 && docker compose unpause coordinator-a
+  etcd:
+    image: quay.io/coreos/etcd:v3.7.2
+    command:
+      - "etcd"
+      - "--name=etcd"
+      - "--listen-client-urls=http://0.0.0.0:2379"
+      - "--advertise-client-urls=http://etcd:2379"
+      - "--data-dir=/etcd-data"
+    ports:
+      - "${ETCD_PORT:-2379}:2379"
+    restart: unless-stopped
+  coordinator-a: &coordinator
+    build: ./dpc/coordinator
+    image: carsharing-dpc-coordinator:${APP_TAG:-dev}
+    environment: &coordinator-env
+      INSTANCE: coordinator-a
+      ETCD_URL: http://etcd:2379
+      API_URL: http://api:8000
+      API_TOKEN: ${API_TOKEN:-dev-token}
+      LEASE_TTL_S: ${LEASE_TTL_S:-5}
+      LOCK_DELAY_MS: ${LOCK_DELAY_MS:-500}
+      FAULTS: "on"
+    volumes:
+      - faults:/faults
+    depends_on:
+      - etcd
+      - api
+    restart: unless-stopped
+  coordinator-b:
+    <<: *coordinator
+    environment:
+      <<: *coordinator-env
+      INSTANCE: coordinator-b
 
 volumes:
   pgdata:

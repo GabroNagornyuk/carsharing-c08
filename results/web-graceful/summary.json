@@ -1,0 +1,55 @@
+{
+  "timeline": [
+    {
+      "t": 0.201,
+      "what": "SIGTERM",
+      "cmd": "bash /tmp/stand/stop.sh app-a"
+    },
+    {
+      "t": 0.383,
+      "what": "/ready during drain",
+      "status": 503
+    },
+    {
+      "t": 1.196,
+      "what": "new connection after drain delay",
+      "result": "refused"
+    },
+    {
+      "t": 1.6,
+      "what": "lock released"
+    },
+    {
+      "t": 1.607,
+      "what": "started request finished",
+      "status": 201
+    },
+    {
+      "t": 3.075,
+      "what": "process exited",
+      "code": 0
+    },
+    {
+      "t": 3.633,
+      "what": "ready again"
+    }
+  ],
+  "started_request": {
+    "status": 201,
+    "instance": "app-a",
+    "body": {
+      "id": "5cb940d8-60e8-481e-b8a3-214c6c5f4a8f",
+      "car_id": "car-pod-001",
+      "status": "held",
+      "version": 1,
+      "created_at": "2026-12-11T17:03:25.286373+00:00",
+      "expires_at": "2026-12-11T17:18:25.286373+00:00",
+      "started_at": null,
+      "finished_at": null,
+      "km": null,
+      "amount": null,
+      "insured": false,
+      "insurance_price_min_minor": null
+    }
+  }
+}

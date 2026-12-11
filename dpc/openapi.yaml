@@ -29,6 +29,8 @@ tags:
     description: Приймач результатів задач Ray (ЛР3)
   - name: reports
     description: Пакетний звіт Spark за зонами й днями тижня (ЛР4)
+  - name: coordination
+    description: ЛР6 – координована роль car-lock (служба віддаленого блокування після оренди), покоління, історія
   - name: panel
     description: Потокова обробка telemetry – фіналізовані вікна й пакетне порівняння (ЛР5)
 
@@ -718,6 +720,269 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/coordinator:
+    get:
+      tags:
+        - coordination
+      operationId: getCoordinator
+      summary: Власник ролі й покоління (etcd) і покоління, зареєстроване на ресурсі
+      description: |
+        owner і generation – значення й create_revision ключа /roles/car-lock в etcd (хто зараз тримає оренду
+        ролі). registered_owner і registered_generation – покоління, з яким ресурс приймає записи.
+      parameters:
+        - $ref: "#/components/parameters/Scope"
+      responses:
+        "200":
+          description: Власник
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Coordinator"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/coordinator/generations:
+    post:
+      tags:
+        - coordination
+      operationId: registerGeneration
+      summary: Новий власник ролі реєструє своє покоління на ресурсі
+      description: |
+        Приймається лише покоління, більше за поточне зареєстроване (повтор тієї самої реєстрації – 200).
+        Менше або рівне чужому – 409 stale-generation; рядок історії записується в обох випадках.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Registration"
+            example:
+              owner: coordinator-a
+              generation: 42
+      responses:
+        "200":
+          description: Покоління зареєстровано
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scope:
+                    type: string
+                  role:
+                    type: string
+                  owner:
+                    type: string
+                  generation:
+                    type: integer
+                  history_id:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/StaleGeneration"
+  /v1/car-locks:
+    post:
+      tags:
+        - coordination
+      operationId: lockCar
+      summary: Захищений запис – команда блокування авто після оренди (лише з поточним зареєстрованим поколінням)
+      description: |
+        Одна транзакція: поточне зареєстроване покоління (FOR SHARE) -> перевірка «generation = зареєстроване»
+        -> запис команди -> рядок історії. Застаріле або незареєстроване покоління – 409 (stale-generation,
+        unregistered-generation), рядок історії accepted=false. Повтор для тієї самої оренди – 200, duplicate: true.
+        FENCING=off (лише дослід О6.3 на окремих даних) – без перевірки покоління.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LockCommand"
+            example:
+              rental_id: 690eb3a7-cea6-4658-9fe3-6a7c8cbc7e71
+              car_id: car-air-010
+              owner: coordinator-a
+              generation: 42
+      responses:
+        "200":
+          description: Команду прийнято (або вже була прийнята раніше)
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - rental_id
+                  - car_id
+                  - accepted
+                  - duplicate
+                properties:
+                  rental_id:
+                    type: string
+                  car_id:
+                    type: string
+                  accepted:
+                    type: boolean
+                  duplicate:
+                    type: boolean
+                  generation:
+                    type: integer
+                  history_id:
+                    type: integer
+                  car_in_rental:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/StaleGeneration"
+  /v1/car-locks/pending:
+    get:
+      tags:
+        - coordination
+      operationId: pendingCarLocks
+      summary: Завершені оренди без команди блокування (авто, яке взяв інший водій, не пропонується)
+      parameters:
+        - $ref: "#/components/parameters/Scope"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Завдання власника ролі
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scope:
+                    type: string
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        rental_id:
+                          type: string
+                        car_id:
+                          type: string
+                        zone_id:
+                          type: string
+                        ended_at:
+                          type: string
+                          format: date-time
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/history:
+    get:
+      tags:
+        - coordination
+      operationId: getHistory
+      summary: Історія операцій ресурсу (реєстрації поколінь і записи, прийняті й відхилені)
+      parameters:
+        - $ref: "#/components/parameters/Scope"
+        - name: after
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 200
+      responses:
+        "200":
+          description: Історія
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scope:
+                    type: string
+                  next_after:
+                    type: integer
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/HistoryItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /v1/history/check:
+    get:
+      tags:
+        - coordination
+      operationId: checkHistory
+      summary: Одна перевірка інваріанта історії (О6.3)
+      description: |
+        ok = true, якщо після реєстрації нового покоління не прийнято жодного запису старого, не прийнято
+        запису незареєстрованого покоління й не заблоковано авто, яке вже в іншій оренді.
+      parameters:
+        - $ref: "#/components/parameters/Scope"
+        - name: after
+          in: query
+          description: Оцінювати лише записи з id більшим за after (окремий прогін досліду)
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Результат перевірки
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ok
+                  - violations
+                properties:
+                  scope:
+                    type: string
+                  ok:
+                    type: boolean
+                  operations:
+                    type: integer
+                  locks_accepted:
+                    type: integer
+                  locks_rejected:
+                    type: integer
+                  latest_registered:
+                    type:
+                      - integer
+                      - "null"
+                  violations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        kind:
+                          type: string
+                          enum:
+                            - stale-accepted
+                            - unregistered-accepted
+                            - locked-car-in-rental
+                        history_id:
+                          type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 components:
   securitySchemes:
     apiToken:
@@ -911,6 +1176,139 @@ components:
           description: скільки разів ефект доставляли (повтори задачі)
         replayed:
           type: boolean
+    Coordinator:
+      type: object
+      required:
+        - owner
+        - generation
+      properties:
+        role:
+          type: string
+        scope:
+          type: string
+        key:
+          type: string
+        owner:
+          type:
+            - string
+            - "null"
+        generation:
+          type:
+            - integer
+            - "null"
+          description: create_revision ключа ролі в etcd
+        registered_owner:
+          type:
+            - string
+            - "null"
+        registered_generation:
+          type:
+            - integer
+            - "null"
+        registered_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        lease_ttl_s:
+          type: integer
+        fencing:
+          type: boolean
+    Registration:
+      type: object
+      additionalProperties: false
+      required:
+        - owner
+        - generation
+      properties:
+        owner:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]+$"
+          minLength: 1
+          maxLength: 128
+        generation:
+          type: integer
+          minimum: 1
+        scope:
+          type: string
+          pattern: "^[a-z0-9-]{1,32}$"
+          default: main
+    LockCommand:
+      type: object
+      additionalProperties: false
+      required:
+        - rental_id
+        - car_id
+        - owner
+        - generation
+      properties:
+        rental_id:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]+$"
+          minLength: 1
+          maxLength: 128
+        car_id:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]+$"
+          minLength: 1
+          maxLength: 128
+        owner:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]+$"
+          minLength: 1
+          maxLength: 128
+        generation:
+          type: integer
+          minimum: 1
+        scope:
+          type: string
+          pattern: "^[a-z0-9-]{1,32}$"
+          default: main
+    HistoryItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        scope:
+          type: string
+        role:
+          type: string
+        at:
+          type: string
+          format: date-time
+        op:
+          type: string
+          enum:
+            - register
+            - lock
+        owner:
+          type: string
+        generation:
+          type: integer
+        registered_generation:
+          type:
+            - integer
+            - "null"
+        rental_id:
+          type:
+            - string
+            - "null"
+        car_id:
+          type:
+            - string
+            - "null"
+        car_in_rental:
+          type:
+            - boolean
+            - "null"
+        fencing:
+          type: boolean
+        accepted:
+          type: boolean
+        reason:
+          type:
+            - string
+            - "null"
     Problem:
       type: object
       required:
@@ -1154,7 +1552,22 @@ components:
           workers: 4
           parts: 4
 
+  parameters:
+    Scope:
+      name: scope
+      in: query
+      description: Набір даних – main (основні) або fence-test (окрема тестова зона досліду О6.3)
+      schema:
+        type: string
+        pattern: "^[a-z0-9-]{1,32}$"
+        default: main
   responses:
+    StaleGeneration:
+      description: Покоління застаріле або не зареєстроване – запис відхилено
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     BadRequest:
       description: Пошкоджений JSON або неправильні параметри запиту (тип, межі, недопустимі символи)
       content:

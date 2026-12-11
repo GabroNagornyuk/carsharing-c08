@@ -1,0 +1,39 @@
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+PASS  Web О6.1: міграції 011 (розширення) і 013 (скорочення) застосовані
+PASS  Web О6.1: rental.insured NOT NULL DEFAULT false після скорочення
+PASS  Web О6.1: прапорець вимкнено – GET /v1/insurance available=false
+PASS  Web О6.1: прапорець вимкнено – insurance: true -> 409 insurance-unavailable
+PASS  Web О6.2: той самий ключ без insurance і з insurance: false – той самий запит (повтор, не 422)
+PASS  Web О6.1: оренда без вибору – insured=false
+PASS  Web О6.1: прапорець увімкнено – available=true, ціни за класом
+PASS  Web О6.1: прапорець увімкнено – оренда зі страхуванням (insured, ціна зафіксована)
+PASS  Web О6.1: сума завершення = хвилини × (тариф + страхування) + км × тариф; insurance_minor окремо
+PASS  Web О6.3: /ready = 200 на app-a й app-b
+-- повтор збережених запитів клієнта 1.0 і події попередньої схеми (experiments/web_compat.py)
+PASS  повтор клієнта 1.0: cars GET /v1/cars?zone=center
+PASS  повтор клієнта 1.0: create POST /v1/rentals
+PASS  повтор клієнта 1.0: repeat POST /v1/rentals
+PASS  повтор клієнта 1.0: read GET /v1/rentals/{rental}
+PASS  повтор клієнта 1.0: extend PATCH /v1/rentals/{rental}
+PASS  повтор клієнта 1.0: mine GET /v1/rentals
+PASS  повтор клієнта 1.0: cancel POST /v1/rentals/{rental}/cancel
+PASS  повтор клієнта 1.0: cancel-again POST /v1/rentals/{rental}/cancel
+PASS  подія rental.finished v1 (попередня схема) оброблена новим обробником – одне сповіщення
+PASS  v1: без страхування (insured=false, insurance_minor=0, schema_version=1)
+PASS  подія rental.finished v2: insured і insurance_minor передано
+PASS  DPC О6.1: є власник ролі; покоління з etcd зареєстроване на ресурсі
+PASS  DPC О6.1: TTL оренди ролі <= 5 с
+PASS  DPC О6.2: перевірка покоління на ресурсі ввімкнена (FENCING=on)
+PASS  DPC О6.2: реєстрація меншого покоління – 409
+PASS  DPC О6.2: запис із поколінням «застаріле» – 409
+PASS  DPC О6.2: запис із поколінням «незареєстроване» – 409
+PASS  DPC О6.2: відхилені записи – у історії з accepted=false і поточним зареєстрованим поколінням
+PASS  DPC О6.3: GET /v1/history/check -> ok
+PASS  дослід О6.3 Web (web_graceful.py): розпочатий запит завершився 201 після SIGTERM
+PASS  дослід О6.4 (lab5-to-lab6): технічних помилок <= 0,5 %, сповіщення не втрачено
+PASS  дослід О6.4 (lab6-to-lab6): технічних помилок <= 0,5 %, сповіщення не втрачено
+PASS  дослід О6.1 (web_rollback.py): етапи A–E виконано
+PASS  дослід О6.1/О6.3 DPC (dpc_coordinator.py): перехід ролі виміряно, history/check ok
+PASS  дослід О6.3 DPC (dpc_fencing.py): із захистом – ok, без захисту – порушення
+
+OK

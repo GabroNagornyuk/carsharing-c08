@@ -1,0 +1,111 @@
+{
+  "ttl_s": 5,
+  "stop": {
+    "old_owner": "coordinator-a",
+    "old_generation": 18,
+    "seconds": 0.015,
+    "etcd_key_changed_s": 0.015,
+    "new_owner": "coordinator-b",
+    "new_generation": 24
+  },
+  "pause": [
+    {
+      "run": 1,
+      "owner": "coordinator-b",
+      "generation": 24,
+      "pause_s": 9,
+      "seconds": 4.288,
+      "etcd_key_changed_s": 4.288,
+      "new_owner": "coordinator-a",
+      "new_generation": 26,
+      "old_writes_after_new_registration": 0,
+      "rejected": 0,
+      "rejected_rows": []
+    },
+    {
+      "run": 2,
+      "owner": "coordinator-a",
+      "generation": 26,
+      "pause_s": 9,
+      "seconds": 4.891,
+      "etcd_key_changed_s": 4.825,
+      "new_owner": "coordinator-b",
+      "new_generation": 28,
+      "old_writes_after_new_registration": 1,
+      "rejected": 1,
+      "rejected_rows": [
+        {
+          "id": 128,
+          "scope": "main",
+          "role": "car-lock",
+          "at": "2026-12-11T17:12:04.656571+00:00",
+          "op": "lock",
+          "owner": "coordinator-a",
+          "generation": 26,
+          "registered_generation": 28,
+          "rental_id": "lock-603334eb6536",
+          "car_id": "car-lock-603334eb6536",
+          "car_in_rental": false,
+          "fencing": true,
+          "accepted": false,
+          "reason": "stale-generation"
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "owner": "coordinator-b",
+      "generation": 28,
+      "pause_s": 9,
+      "seconds": 3.799,
+      "etcd_key_changed_s": 3.799,
+      "new_owner": "coordinator-a",
+      "new_generation": 30,
+      "old_writes_after_new_registration": 1,
+      "rejected": 1,
+      "rejected_rows": [
+        {
+          "id": 148,
+          "scope": "main",
+          "role": "car-lock",
+          "at": "2026-12-11T17:12:17.692773+00:00",
+          "op": "lock",
+          "owner": "coordinator-b",
+          "generation": 28,
+          "registered_generation": 30,
+          "rental_id": "lock-98a2817e0355",
+          "car_id": "car-lock-98a2817e0355",
+          "car_in_rental": false,
+          "fencing": true,
+          "accepted": false,
+          "reason": "stale-generation"
+        }
+      ]
+    }
+  ],
+  "history_check": {
+    "scope": "main",
+    "ok": true,
+    "operations": 148,
+    "locks_accepted": 134,
+    "locks_rejected": 5,
+    "latest_registered": 30,
+    "violations": []
+  },
+  "feeder": {
+    "starts": 152,
+    "ends": 151
+  },
+  "final": {
+    "role": "car-lock",
+    "scope": "main",
+    "key": "/roles/car-lock",
+    "owner": "coordinator-a",
+    "generation": 30,
+    "registered_owner": "coordinator-a",
+    "registered_generation": 30,
+    "registered_at": "2026-12-11T17:12:12.453721+00:00",
+    "lease_ttl_s": 5,
+    "fencing": true
+  }
+}

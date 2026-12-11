@@ -5,11 +5,12 @@ consumer group a process uses (one per handler, one per gateway or one shared) a
 decisions of labs 4 and 5. With RabbitMQ instead of Kafka write the same two helpers for it.
 """
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
-from aiokafka.structs import ConsumerRecord
+from aiokafka.structs import ConsumerRecord, TopicPartition
 
 from . import config
 
@@ -32,11 +33,17 @@ async def send(
     )
 
 
-async def consume(topic: str, group_id: str, handle: Callable[[ConsumerRecord], Awaitable[None]]) -> None:
+async def consume(
+    topic: str, group_id: str, handle: Callable[[ConsumerRecord], Awaitable[None]],
+    stop: asyncio.Event | None = None,
+) -> None:
     """Read `topic` in `group_id`; the offset is committed only after `handle` returned.
 
     If `handle` raises, the offset is not committed and the process stops: after a restart the
     message comes again. Retries with a pause and the quarantine (D4.4) are yours to add.
+
+    ЛР6, О6.3: `stop` – коректне завершення. Після сигналу нові повідомлення не беруться, а поточне
+    обробляється до кінця й лише тоді підтверджується; непідтверджене прийде знову іншому екземпляру.
     """
     consumer = AIOKafkaConsumer(
         topic,
@@ -47,8 +54,11 @@ async def consume(topic: str, group_id: str, handle: Callable[[ConsumerRecord], 
     )
     await consumer.start()
     try:
-        async for record in consumer:
-            await handle(record)
-            await consumer.commit()
+        while stop is None or not stop.is_set():
+            batches = await consumer.getmany(timeout_ms=500, max_records=1)
+            for records in batches.values():
+                for record in records:
+                    await handle(record)
+                    await consumer.commit({TopicPartition(record.topic, record.partition): record.offset + 1})
     finally:
         await consumer.stop()

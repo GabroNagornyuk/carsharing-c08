@@ -18,6 +18,10 @@ web:
     - О5.3   # стрічка GET /v1/me/notifications?after= і /head, дочитування після розриву
     - О5.4   # клієнт: квиток, сповіщення наживо, історія, повторне підключення
     - Д5.5   # контрольні сигнали: ping кожні 20 с, proxy_read_timeout 60 с
+    # ЛР6: збережені запити клієнта попередньої версії для повтору (check --replay) – web/docs/client-v1.json
+    - О6.2   # сумісність: повтор запитів клієнта 1.0, події rental.finished v1/v2, таблиця в README
+    - О6.4   # поступове оновлення app-a, app-b, шлюзів під навантаженням (web/tools/rolling-update.sh)
+    - Д6.1   # запис архітектурного рішення: docs/adr/0001-web-rental-insurance.md
   # ЛР3: вхід – сесія в cookie session; шлях функції персоналу з конкретним авто демоданих
   roles:
     staff-action: {method: POST, path: /v1/cars/car-pod-003/service}
@@ -68,10 +72,14 @@ dpc:
     - О5.1   # сценарії джерела telemetry, усунення дублів у межах горизонту
     - О5.3   # допустиме запізнення 2 і 6 хв на тій самій послідовності
     - Д5.1   # другий профіль вікна: 5 хв без перекриття
+    - О6.3   # старий власник після паузи, GET /v1/history/check (history нижче)
+    - Д6.3   # запис архітектурного рішення: docs/adr/0002-dpc-lock-role-fencing.md
   services:
     api: api
     ray-head: ray-head
     ray-worker: ray-worker
+    coordinator-a: coordinator-a
+    coordinator-b: coordinator-b
   load_s: 10
   resource:
     path: /v1/zone-cars/loadtest
@@ -109,6 +117,14 @@ dpc:
     ignore_fields:
       - batch_id
       - written_at
+  # ЛР6: значення власника ролі в etcd (/roles/car-lock) -> сервіс координатора; TTL оренди; перевірка історії
+  coordinators:
+    coordinator-a: coordinator-a
+    coordinator-b: coordinator-b
+  lease_ttl_s: 5
+  history:
+    check: /v1/history/check
+    ok_field: ok
 
 # Наскрізний сценарій Web -> DPC (картка C08, розділ 6): Web бронює конкретне авто й після розблокування
 # передає команду старту оренди в DPC (процес dpc-bridge, command_id = rental_id); лічильник орендованих

@@ -1,0 +1,21 @@
+{
+  "specversion": "1.0",
+  "id": "0b1e6a52-6c1f-4d0e-9a51-000000000001",
+  "source": "/carsharing-c08/web",
+  "type": "rental.finished",
+  "subject": "r-compat-v1",
+  "time": "2026-12-04T18:00:00Z",
+  "datacontenttype": "application/json",
+  "entitytype": "rental",
+  "entityid": "r-compat-v1",
+  "entityversion": 4,
+  "data": {
+    "rental_id": "r-compat-v1",
+    "car_id": "car-compat-001",
+    "user_id": "u-driver-2",
+    "finished_at": "2026-12-04T18:00:00+00:00",
+    "km": 12,
+    "amount_minor": 12600,
+    "currency": "UAH"
+  }
+}

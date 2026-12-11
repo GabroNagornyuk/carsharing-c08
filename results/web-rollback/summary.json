@@ -1,0 +1,54 @@
+{
+  "A": {
+    "insured_null": 1,
+    "finished_no_part": 0,
+    "open_insured": 0,
+    "flag": false
+  },
+  "B": {
+    "insured_null": 0,
+    "finished_no_part": 0,
+    "open_insured": 0,
+    "flag": false
+  },
+  "C": {
+    "insured_null": 1,
+    "finished_no_part": 0,
+    "open_insured": 0,
+    "flag": false,
+    "rental_by_old": {
+      "id": "17b64302-a124-4772-b98d-058172a86aea",
+      "status": "cancelled",
+      "insured": null,
+      "insurance_min_minor": null,
+      "insurance_minor": null,
+      "amount_minor": null
+    }
+  },
+  "D_flag_off_output": [
+    "rentals with insured IS NULL: 0; finished without insurance_minor: 0; open insured rentals: 1",
+    "previous server version must NOT be started while open insured rentals exist"
+  ],
+  "D": {
+    "rental": {
+      "id": "bd7a0f51-179e-4cd4-8ba7-88d7f2d14d34",
+      "status": "finished",
+      "insured": true,
+      "insurance_min_minor": 50,
+      "insurance_minor": null,
+      "amount_minor": 1800
+    },
+    "lost_insurance_minor_at_least": 100
+  },
+  "E": {
+    "old_finish_status": 500,
+    "rental": {
+      "id": "5c2c6380-71ca-46f4-bbbf-e40e576081eb",
+      "status": "finished",
+      "insured": false,
+      "insurance_min_minor": null,
+      "insurance_minor": 0,
+      "amount_minor": 450
+    }
+  }
+}

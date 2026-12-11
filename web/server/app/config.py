@@ -76,3 +76,11 @@ NOTIFICATIONS_TOPIC = os.environ.get("NOTIFICATIONS_TOPIC", "notifications")
 DPC_URL = os.environ.get("DPC_URL", "http://localhost:8000")   # сервіс DPC (спільний проєкт)
 DPC_TOKEN = os.environ.get("DPC_TOKEN", "dev-token")
 DPC_RETRY_MAX_S = _float("DPC_RETRY_MAX_S", 10.0)
+
+# ЛР6 Web: заповнення порціями (О6.1) і коректне завершення (О6.3)
+BACKFILL_BATCH = _int("BACKFILL_BATCH", 500)            # рядків в одній транзакції заповнення
+BACKFILL_PAUSE_S = _float("BACKFILL_PAUSE_S", 0.05)     # пауза між порціями
+DRAIN_DELAY_S = _float("DRAIN_DELAY_S", 2.0)            # після SIGTERM: /ready = 503, а запити ще приймаються
+GRACEFUL_TIMEOUT_S = _float("GRACEFUL_TIMEOUT_S", 20.0) # скільки чекати на розпочаті запити після закриття сокета
+GATEWAY_DRAIN_S = _float("GATEWAY_DRAIN_S", 5.0)        # шлюз закриває з'єднання кодом 1012 поступово за стільки секунд
+HANDLER_DRAIN_S = _float("HANDLER_DRAIN_S", 15.0)       # обробник дочікується поточної події перед виходом

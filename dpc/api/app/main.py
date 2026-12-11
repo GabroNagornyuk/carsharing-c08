@@ -14,7 +14,9 @@ Where each lab plugs in (item numbers of the guide):
   Lab 5 (C08): panel.py - GET /v1/panel (finalized windows written by spark/jobs/stream.py),
                     /v1/panel/batch (the same events and rules without Spark); rental_starts.py -
                     POST /v1/rental-starts/{id}/end (joint project: the end of a Web rental frees the car)
-  TODO (O6.x)       GET /v1/coordinator, /v1/history; coordinators are separate processes
+  Lab 6 (C08): coordination.py - the resource of the role car-lock: registration of the generation,
+                    the fenced write POST /v1/car-locks, GET /v1/coordinator, /v1/history, /v1/history/check;
+                    the coordinators are separate processes (dpc/coordinator, coordinator-a, coordinator-b)
 Protect your /v1 routers with `dependencies=[Depends(auth.require_token)]`.
 """
 
@@ -25,7 +27,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import compute, config, db, effects, middleware, panel, problems, rental_starts, reports, service
+from . import compute, config, coordination, db, effects, middleware, panel, problems, rental_starts, reports, service
 from .jsonlog import log
 
 
@@ -61,3 +63,4 @@ app.include_router(effects.router)
 app.include_router(compute.router)
 app.include_router(reports.router)
 app.include_router(panel.router)
+app.include_router(coordination.router)
