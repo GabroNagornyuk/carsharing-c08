@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from . import config, db, lifecycle
+from .problems import Problem
 
 router = APIRouter()
 
@@ -17,8 +18,11 @@ async def health() -> dict[str, str]:
 @router.get("/ready")
 async def ready() -> JSONResponse:
     """Readiness: this instance may receive requests (database reachable, not shutting down)."""
+    # 503 – Problem Details, як і всі помилки API (О1.3); state – причина для журналу й людини
     if lifecycle.is_draining():
-        return JSONResponse({"status": "draining"}, status_code=503, headers={"Retry-After": "1"})
+        return Problem(503, "not-ready", "Instance is not ready", "shutting down (draining)",
+                       headers={"Retry-After": "1"}, state="draining").response("/ready")
     if not await db.ping():
-        return JSONResponse({"status": "database unavailable"}, status_code=503, headers={"Retry-After": "1"})
+        return Problem(503, "not-ready", "Instance is not ready", "database unavailable",
+                       headers={"Retry-After": "1"}, state="database-unavailable").response("/ready")
     return JSONResponse({"status": "ready", "instance": config.INSTANCE})

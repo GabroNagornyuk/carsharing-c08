@@ -89,15 +89,18 @@ paths:
           description: База недоступна або процес завершується
           headers:
             Retry-After:
-              schema:
-                type: integer
+              $ref: "#/components/headers/RetryAfter"
           content:
-            application/json:
+            application/problem+json:
               schema:
-                type: object
-                properties:
-                  status:
-                    type: string
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://example.edu/problems/not-ready
+                title: Instance is not ready
+                status: 503
+                detail: shutting down (draining)
+                instance: /ready
+                state: draining
 
   /v1/auth/login:
     post:
