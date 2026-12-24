@@ -1,4 +1,4 @@
-"""Controlled failures (see docs/FAULTS.md).
+"""Controlled failures (see docs/dpc-details.md).
 
 Put `fault("after_effect_before_ack")` exactly where the failure must happen. With
 FAULTS=on and the file /faults/<place> present the process removes the file, writes the

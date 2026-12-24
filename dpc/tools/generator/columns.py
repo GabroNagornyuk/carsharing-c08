@@ -1,4 +1,4 @@
-"""Column kinds shared by generate_history.py and generate_events.py.
+"""Column kinds for generate_history.py.
 
 seq        {"prefix": "l", "width": 9}                     l000000000, l000000001, ...
 choice     {"values": ["a", "b"], "weights": [9, 1]}       weights are optional

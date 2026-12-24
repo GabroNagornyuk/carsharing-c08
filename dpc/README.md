@@ -16,5 +16,6 @@
 | `api/app/*` (інші модулі) | каркас комплекту: токен, журнал, Problem Details, /health, /metrics |
 | `openapi.yaml` | контракт сервісу `api` |
 | `client/` | вебклієнт платформи |
-| `spark/runner.py`, `spark/Dockerfile`, `tools/generator/generate_history.py`, `tools/spark_stages.py` | засоби комплекту, використані в ЛР4 |
-| `coordinator/`, `tools/`, `docs/`, `configs/` | засоби комплекту для наступних ЛР |
+| `spark/runner.py`, `spark/Dockerfile`, `tools/generator/generate_history.py` | засоби комплекту, використані в ЛР4 |
+| `coordinator/main.py` | наш код (ЛР6): координатор ролі; `etcd.py` – клієнт etcd з комплекту |
+| `tools/jsonl_to_kafka.py`, `configs/spark/` | надсилання подій у Kafka й налаштування Spark |

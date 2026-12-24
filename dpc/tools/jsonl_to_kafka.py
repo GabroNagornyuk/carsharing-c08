@@ -6,7 +6,7 @@
 # ///
 """Send the lines of a JSONL file to a Kafka topic in file order (lab 5).
 
-An event generator (O5.1: tools/generator/generate_events.py or your own) writes the events of a
+An event generator (O5.1: tools/generator/telemetry_c08.py) writes the events of a
 scenario (normal, late, duplicates, boundary) to a JSONL file; this tool replays the file into
 Kafka. Within a partition the order of the file is kept, so a controlled sequence stays controlled. The message key is a field of the event:
 the same key goes to the same partition. Success means the broker acknowledged every event.

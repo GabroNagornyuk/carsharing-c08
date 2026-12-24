@@ -172,6 +172,7 @@ flowchart LR
 docker compose build                # зібрати образи
 docker compose up -d                # запустити все; міграції й демодані застосуються самі
 docker compose ps                   # migrate, broker-init і datagen мають завершитися з кодом 0
+uv run experiments/dpc_stream.py dedup   # лише раз на новій базі: дані панелі для перевірок ЛР5, ~5 хв
 uv run experiments/check_lab6.py    # перевірити всі виконані пункти
 ```
 

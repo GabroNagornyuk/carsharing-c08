@@ -1,5 +1,5 @@
 # Навмисні винятки лінтера: приклад forbidden у PATCH /v1/rentals/{id} має НЕ відповідати схемі –
-# засіб check надсилає його й чекає 422 (див. web/docs/CHECKS.md).
+# засіб check надсилає його й чекає 422.
 web/openapi.yaml:
   no-invalid-media-type-examples:
     - >-

@@ -19,4 +19,6 @@
 | `tools/evil-origin/` | сторінка «стороннього сайту» для О3.3 (комплект; адресу й тіло змінено на бронювання) |
 | `configs/nginx/nginx.conf` | балансувальник (ЛР1 – лише app-a, app-b) |
 | `configs/migrate/migrate.sh` | застосування SQL-міграцій з кореневого `migrations/` |
-| `tools/`, `docs/`, `configs/*` | засоби комплекту для наступних ЛР |
+| `configs/broker/kafka/topics.sh` | створення тем Kafka |
+| `tools/rolling-update.sh`, `rolling-update.ps1` | поступове оновлення екземплярів (ЛР6) для Linux і Windows |
+| `docs/client-v1.json`, `docs/events/` | збережені запити клієнта ЛР5 і приклади подій v1, v2 для перевірки сумісності (ЛР6) |
